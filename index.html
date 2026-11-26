@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="從 Google 試算表管理採購與出貨資料，並產生 Google 文件。">
+  <title>出貨資料工作台</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="batch.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div><p class="eyebrow">OPERATIONS WORKSPACE</p><h1>出貨資料工作台</h1><p class="subhead">搜尋、更新試算表資料，並產生 Google 文件。</p></div>
+      <button id="reloadButton" class="button secondary" type="button">重新載入</button>
+    </header>
+
+    <section class="panel connection-panel" aria-labelledby="connectionTitle">
+      <div><p class="section-kicker">連線設定</p><h2 id="connectionTitle">Apps Script Web App</h2><p class="muted">首次使用請貼上已部署的 Web App 網址。網址只保存在此瀏覽器。</p></div>
+      <form id="connectionForm" class="connection-form"><label class="sr-only" for="endpointInput">Apps Script Web App 網址</label><input id="endpointInput" type="url" placeholder="https://script.google.com/macros/s/.../exec" required><button class="button primary" type="submit">連線</button></form>
+      <p id="connectionStatus" class="status" role="status">尚未連線</p>
+    </section>
+
+    <section class="toolbar" aria-label="資料操作">
+      <label class="search-box"><span class="sr-only">搜尋資料</span><span aria-hidden="true">⌕</span><input id="searchInput" type="search" placeholder="搜尋採購單、棧板、SKU…" autocomplete="off"></label>
+      <div class="toolbar-actions"><span id="recordCount" class="muted">0 筆資料</span><button id="newButton" class="button secondary" type="button">新增資料</button><button id="documentButton" class="button primary" type="button" disabled>全部產生 <span id="selectedCount"></span></button></div>
+    </section>
+    <section class="panel print-settings" aria-labelledby="printSettingsTitle">
+      <div class="settings-title"><p class="section-kicker">列印資訊</p><h2 id="printSettingsTitle">Packing List 共用資料</h2><p class="muted">以下資料會帶入本次所有頁面。</p></div>
+      <label>DATE<input id="printDate" type="date" required></label>
+      <label>POV<input id="printPov" type="text" required placeholder="輸入 POV"></label>
+      <label>總箱號<input id="totalCartons" type="number" min="1" step="1" required></label>
+      <label>總棧板號<input id="totalPallets" type="number" min="1" step="1" required></label>
+      <label>總材積<input id="totalVolume" type="number" min="0" step="0.01" required></label>
+    </section>
+    <p class="batch-note">「全部產生」會把所有勾選的棧板資料放入同一份 Google 文件；若要產生全表資料，請先清除搜尋，再勾選表格左上角全選。</p>
+
+    <section id="generationPanel" class="panel generation-panel" hidden aria-live="polite">
+      <div class="generation-heading"><div><p class="section-kicker">文件產生進度</p><h2 id="generationStatus">準備中</h2></div><span id="generationPercent" class="generation-percent">0%</span></div>
+      <progress id="generationProgress" max="100" value="0"></progress>
+      <ol id="documentLinks" class="document-links"></ol>
+    </section>
+    <section class="panel table-panel" aria-label="試算表資料">
+      <div class="table-scroll"><table><thead><tr><th><input id="selectAll" type="checkbox" aria-label="選取目前顯示的全部資料"></th><th>客戶採購單號</th><th>棧板號碼</th><th>棧板 ID (R)</th><th>物料說明</th><th>SKU</th><th>客戶品號</th><th>箱號開始</th><th>箱號結束</th><th>單材積</th><th>單毛重</th><th>支數</th><th>操作</th></tr></thead><tbody id="tableBody"><tr><td colspan="13" class="empty">連線後會在這裡顯示資料。</td></tr></tbody></table></div>
+      <div id="emptyState" class="empty-state" hidden><span class="empty-icon">▤</span><h3>沒有符合的資料</h3><p>調整搜尋條件，或新增一筆資料。</p></div>
+    </section>
+    <footer>欄位依試算表 A、C、E、F、G、H、I、M、N、P、R 欄固定對應。</footer>
+  </main>
+
+  <dialog id="recordDialog" class="record-dialog"><form id="recordForm" method="dialog"><div class="dialog-heading"><div><p class="section-kicker">試算表資料</p><h2 id="dialogTitle">新增資料</h2></div><button class="icon-button" type="button" data-close aria-label="關閉">×</button></div><input type="hidden" name="rowNumber"><div id="formFields" class="form-grid"></div><div class="dialog-actions"><button class="button secondary" type="button" data-close>取消</button><button id="saveButton" class="button primary" type="submit">儲存</button></div></form></dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="app.js" defer></script>
+</body>
+</html>

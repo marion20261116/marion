@@ -1,0 +1,198 @@
+const FIELDS = [
+  { key: 'po', label: '客戶採購單號', column: 'A' },
+  { key: 'pallet', label: '棧板號碼', column: 'C' },
+  { key: 'palletId', label: '棧板 ID', column: 'R', type: 'select' },
+  { key: 'description', label: '物料說明', column: 'E', wide: true },
+  { key: 'sku', label: 'SKU', column: 'F' },
+  { key: 'customerSku', label: '客戶品號', column: 'G' },
+  { key: 'cartonStart', label: '箱號開始', column: 'H' },
+  { key: 'cartonEnd', label: '箱號結束', column: 'I' },
+  { key: 'volume', label: '單材積', column: 'M', type: 'number' },
+  { key: 'grossWeight', label: '單毛重', column: 'N', type: 'number' },
+  { key: 'quantity', label: '支數', column: 'P', type: 'number' }
+];
+const $ = (selector) => document.querySelector(selector);
+const state = { endpoint: localStorage.getItem('shipment-endpoint') || '', records: [], selected: new Set(), query: '', busy: false, batchRun: null };
+
+function safeText(value) { return String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[char])); }
+function toast(message) { const el = $('#toast'); el.textContent = message; el.classList.add('show'); clearTimeout(toast.timer); toast.timer = setTimeout(() => el.classList.remove('show'), 2800); }
+function setStatus(message, kind = '') { const el = $('#connectionStatus'); el.textContent = message; el.dataset.kind = kind; }
+function filteredRecords() { const query = state.query.trim().toLocaleLowerCase(); return state.records.filter((record) => !query || FIELDS.some((field) => String(record[field.key] ?? '').toLocaleLowerCase().includes(query))); }
+function printMetadata() {
+  const parts = $('#printDate').value.split('-');
+  const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const date = parts.length === 3 ? `${Number(parts[2])}-${months[Number(parts[1]) - 1]}-${parts[0].slice(-2)}` : '';
+  return { date, pov: $('#printPov').value.trim(), totalCartons: Number($('#totalCartons').value), totalPallets: Number($('#totalPallets').value), totalVolume: Number($('#totalVolume').value) };
+}
+function hasPrintMetadata() {
+  const m = printMetadata();
+  return Boolean(m.date && m.pov && $('#totalCartons').value && $('#totalPallets').value && $('#totalVolume').value && Number.isInteger(m.totalCartons) && m.totalCartons > 0 && Number.isInteger(m.totalPallets) && m.totalPallets > 0 && Number.isFinite(m.totalVolume) && m.totalVolume >= 0);
+}
+function parseNumberSpan(value, label, rowNumber) {
+  const raw = String(value ?? '').trim().replace(/[–—]/g, '-');
+  const match = raw.match(/^(\d+)(?:\s*-\s*(\d+))?$/);
+  if (!match) throw new Error(`第 ${rowNumber} 列的 ${label}「${raw}」不是有效整數或範圍。`);
+  const start = Number(match[1]); const end = match[2] ? Number(match[2]) : start;
+  if (end < start) throw new Error(`第 ${rowNumber} 列的 ${label} 結束值小於開始值。`);
+  return { start, end, count: end - start + 1, isRange: Boolean(match[2]) };
+}
+function palletAssignments(record) {
+  const row = Number(record.rowNumber);
+  const pallets = parseNumberSpan(record.pallet, 'C 欄棧板號碼', row);
+  const startText = String(record.cartonStart ?? '').trim(); const endText = String(record.cartonEnd ?? '').trim();
+  if (!startText || !endText) throw new Error(`第 ${row} 列缺少 H/I 欄箱號。`);
+  if (!pallets.isRange) return [{ pallet: String(pallets.start), cartonStart: record.cartonStart, cartonEnd: record.cartonEnd }];
+  const cartons = parseNumberSpan(startText, 'H 欄箱號開始', row);
+  const lastCarton = parseNumberSpan(endText, 'I 欄箱號結束', row);
+  if (cartons.count !== 1 || lastCarton.count !== 1) throw new Error(`第 ${row} 列的 H、I 欄請各填一個箱號。`);
+  const cartonCount = lastCarton.start - cartons.start + 1;
+  if (lastCarton.start < cartons.start || cartonCount !== pallets.count * 2) {
+    throw new Error(`第 ${row} 列 C 欄有 ${pallets.count} 個棧板，H–I 箱號需剛好涵蓋 ${pallets.count * 2} 個連續箱號。`);
+  }
+  return Array.from({ length: pallets.count }, (_, index) => ({
+    pallet: String(pallets.start + index),
+    cartonStart: String(cartons.start + index * 2),
+    cartonEnd: String(cartons.start + index * 2 + 1)
+  }));
+}
+function selectedPalletGroups(rowNumbers) {
+  const selected = new Set(rowNumbers); const groups = new Map();
+  for (const record of state.records) {
+    const row = Number(record.rowNumber); if (!selected.has(row)) continue;
+    for (const assignment of palletAssignments(record)) {
+      const key = `${String(record.po ?? '')}\u0000${assignment.pallet}`;
+      if (!groups.has(key)) groups.set(key, { pallet: assignment.pallet, po: String(record.po ?? ''), entries: [] });
+      groups.get(key).entries.push({ rowNumber: row, cartonStart: assignment.cartonStart, cartonEnd: assignment.cartonEnd });
+    }
+  }
+  return [...groups.values()].sort((a,b) => Number(a.pallet) - Number(b.pallet) || a.pallet.localeCompare(b.pallet));
+}
+
+function render() {
+  const rows = filteredRecords(); const body = $('#tableBody');
+  $('#recordCount').textContent = `${rows.length} 筆資料`;
+  let selectedPalletCount = 0;
+  if (state.selected.size) {
+    try { selectedPalletCount = selectedPalletGroups([...state.selected]).length; } catch (_) { /* The generator will report the invalid row when started. */ }
+  }
+  $('#selectedCount').textContent = state.selected.size ? `(${selectedPalletCount} 棧板)` : '';
+  $('#documentButton').disabled = !state.endpoint || !state.selected.size || !hasPrintMetadata() || state.busy;
+  $('#newButton').disabled = !state.endpoint || state.busy;
+  $('#selectAll').checked = rows.length > 0 && rows.every((row) => state.selected.has(Number(row.rowNumber)));
+  $('#emptyState').hidden = rows.length > 0;
+  if (!rows.length) { body.innerHTML = `<tr><td colspan="13" class="empty">${state.records.length ? '沒有符合的資料。' : '連線後會在這裡顯示資料。'}</td></tr>`; return; }
+  body.innerHTML = rows.map((row) => `<tr><td><input type="checkbox" data-select="${Number(row.rowNumber)}" aria-label="選取第 ${Number(row.rowNumber)} 列" ${state.selected.has(Number(row.rowNumber)) ? 'checked' : ''}></td>${FIELDS.map((field) => `<td title="${safeText(row[field.key])}">${safeText(row[field.key])}</td>`).join('')}<td><button class="row-action" data-edit="${Number(row.rowNumber)}">編輯</button></td></tr>`).join('');
+}
+
+function api(action, data = {}, timeoutMs = 25000) {
+  if (!state.endpoint) return Promise.reject(new Error('請先設定 Apps Script Web App 網址。'));
+  const callbackName = `gasCallback_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+  const script = document.createElement('script'); let timer;
+  return new Promise((resolve, reject) => {
+    const cleanup = () => { clearTimeout(timer); delete window[callbackName]; script.remove(); };
+    window[callbackName] = (result) => { cleanup(); if (result?.ok) resolve(result); else reject(new Error(result?.error || '伺服器發生錯誤。')); };
+    const params = new URLSearchParams({ action, callback: callbackName, payload: JSON.stringify(data) });
+    script.src = `${state.endpoint}${state.endpoint.includes('?') ? '&' : '?'}${params}`;
+    script.onerror = () => { cleanup(); reject(new Error('無法連線至 Apps Script，請確認網址與部署權限。')); };
+    timer = setTimeout(() => { cleanup(); reject(new Error('連線逾時，請稍後重試。')); }, timeoutMs);
+    document.head.appendChild(script);
+  });
+}
+
+async function loadRecords() {
+  if (!state.endpoint) return;
+  state.busy = true; render(); setStatus('正在讀取試算表…');
+  try { const result = await api('list'); state.records = result.records || []; state.selected.clear(); setStatus(`已載入 ${state.records.length} 筆資料`, 'success'); render(); }
+  catch (error) { setStatus(error.message, 'error'); toast(error.message); }
+  finally { state.busy = false; render(); }
+}
+
+function openForm(record = {}) {
+  $('#recordForm').reset(); $('#recordForm [name="rowNumber"]').value = record.rowNumber || '';
+  $('#dialogTitle').textContent = record.rowNumber ? `編輯資料 · 第 ${record.rowNumber} 列` : '新增資料';
+  $('#formFields').innerHTML = FIELDS.map((field) => field.type === 'select'
+    ? `<label class="${field.wide ? 'wide' : ''}">${field.label}<select name="${field.key}" required><option value="">選擇棧板 ID</option><option value="1" ${String(record[field.key]) === '1' ? 'selected' : ''}>1</option><option value="2" ${String(record[field.key]) === '2' ? 'selected' : ''}>2</option><option value="1,2" ${String(record[field.key]).replace(/\s/g,'') === '1,2' ? 'selected' : ''}>1,2</option></select></label>`
+    : `<label class="${field.wide ? 'wide' : ''}">${field.label}<input name="${field.key}" type="${field.type || 'text'}" ${field.type === 'number' ? 'step="any"' : ''} value="${safeText(record[field.key])}" required></label>`).join('');
+  $('#recordDialog').showModal();
+}
+
+$('#connectionForm').addEventListener('submit', (event) => { event.preventDefault(); state.endpoint = $('#endpointInput').value.trim(); localStorage.setItem('shipment-endpoint', state.endpoint); loadRecords(); });
+$('#reloadButton').addEventListener('click', loadRecords);
+$('#searchInput').addEventListener('input', (event) => { state.query = event.target.value; render(); });
+$('#newButton').addEventListener('click', () => openForm());
+function sameRows(a, b) { return a.length === b.length && a.every((row, index) => row === b[index]); }
+function setGenerationProgress(run, message) {
+  const percent = Math.round((run.nextIndex / run.groups.length) * 100);
+  $('#generationPanel').hidden = false;
+  $('#generationStatus').textContent = message || `已完成 ${run.nextIndex} / ${run.groups.length} 個棧板`;
+  $('#generationProgress').value = percent;
+  $('#generationPercent').textContent = `${percent}%`;
+  const links = [];
+  if (run.docUrl) links.push(`<li><span>Google 文件（${run.groups.length * 2} 頁）</span><a href="${safeText(run.docUrl)}" target="_blank" rel="noopener">${safeText(run.name)} ↗</a></li>`);
+  $('#documentLinks').innerHTML = links.join('');
+}
+function startGeneration(rowNumbers, groups, metadata) {
+  return { rowNumbers, groups, metadata, nextIndex: 0, docId: '', docUrl: '', name: '', completed: false };
+}
+async function generateAll() {
+  const selectedRows = [...state.selected].sort((a, b) => a - b);
+  if (!selectedRows.length || state.busy) return;
+  if (!hasPrintMetadata()) { toast('請填妥日期、POV、總箱號、總棧板號及總材積。'); return; }
+  let groups;
+  try { groups = selectedPalletGroups(selectedRows); }
+  catch (error) { toast(error.message); setStatus(error.message, 'error'); return; }
+  const metadata = printMetadata();
+  const sameRun = state.batchRun && sameRows(state.batchRun.rowNumbers, selectedRows) && JSON.stringify(state.batchRun.metadata) === JSON.stringify(metadata);
+  if (!sameRun || state.batchRun.completed) {
+    state.batchRun = startGeneration(selectedRows, groups, metadata);
+    $('#documentLinks').innerHTML = '';
+  }
+  const run = state.batchRun;
+  state.busy = true; render();
+  try {
+    if (!run.docId) {
+      const firstRecord = state.records.find((record) => Number(record.rowNumber) === selectedRows[0]);
+      const started = await api('start', { metadata: run.metadata, po: firstRecord?.po || '', totalPages: run.groups.length * 2 }, 60000);
+      run.docId = started.docId; run.docUrl = started.url; run.name = started.name;
+      setGenerationProgress(run, '文件已建立，正在填入全部棧板資料…');
+    }
+    // 10 pallet groups = 20 packing-list pages per Apps Script request.
+    const internalChunkSize = 10;
+    while (run.nextIndex < run.groups.length) {
+      const start = run.nextIndex;
+      const end = Math.min(start + internalChunkSize, run.groups.length);
+      const palletGroups = run.groups.slice(start, end);
+      setGenerationProgress(run, `正在將全部棧板資料寫入同一份文件（完成 ${run.nextIndex} / ${run.groups.length} 個）…`);
+      await api('append', { docId: run.docId, palletGroups, metadata: run.metadata, firstChunk: start === 0 }, 300000);
+      run.nextIndex = end;
+      setGenerationProgress(run, `已寫入 ${run.nextIndex} / ${run.groups.length} 個棧板`);
+    }
+    run.completed = true;
+    setGenerationProgress(run, `全部完成：${run.groups.length} 個棧板，Google 文件已建立`);
+    toast('Google 文件已產生');
+  } catch (error) {
+    setGenerationProgress(run, `產生中斷：${error.message}；已完成 ${run.nextIndex} / ${run.groups.length} 個棧板。再按「全部產生」可從中斷處繼續。`);
+    toast(error.message);
+  } finally {
+    state.busy = false; render();
+  }
+}
+$('#documentButton').addEventListener('click', generateAll);
+['printDate','printPov','totalCartons','totalPallets','totalVolume'].forEach((id) => $(`#${id}`).addEventListener('input', render));
+$('#selectAll').addEventListener('change', (event) => { for (const row of filteredRecords()) event.target.checked ? state.selected.add(Number(row.rowNumber)) : state.selected.delete(Number(row.rowNumber)); render(); });
+$('#tableBody').addEventListener('click', (event) => { const button = event.target.closest('[data-edit]'); if (button) openForm(state.records.find((row) => Number(row.rowNumber) === Number(button.dataset.edit))); });
+$('#tableBody').addEventListener('change', (event) => { const box = event.target.closest('[data-select]'); if (!box) return; const row = Number(box.dataset.select); box.checked ? state.selected.add(row) : state.selected.delete(row); render(); });
+$('#recordForm').addEventListener('submit', async (event) => {
+  event.preventDefault(); const form = new FormData(event.currentTarget); const record = Object.fromEntries(FIELDS.map((field) => [field.key, form.get(field.key)]));
+  for (const field of FIELDS.filter((item) => item.type === 'number')) record[field.key] = Number(record[field.key]);
+  const rowNumber = Number(form.get('rowNumber')); $('#saveButton').disabled = true;
+  try { await api(rowNumber ? 'update' : 'create', rowNumber ? { rowNumber, record } : { record }); $('#recordDialog').close(); toast('資料已儲存'); await loadRecords(); }
+  catch (error) { toast(error.message); }
+  finally { $('#saveButton').disabled = false; }
+});
+document.querySelectorAll('[data-close]').forEach((button) => button.addEventListener('click', () => $('#recordDialog').close()));
+
+$('#endpointInput').value = state.endpoint;
+const today = new Date();
+$('#printDate').value = new Date(today.getTime() - today.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+if (state.endpoint) loadRecords(); else render();
