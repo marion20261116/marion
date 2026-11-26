@@ -23,7 +23,7 @@
 
     <section class="toolbar" aria-label="資料操作">
       <label class="search-box"><span class="sr-only">搜尋資料</span><span aria-hidden="true">⌕</span><input id="searchInput" type="search" placeholder="搜尋採購單、棧板、SKU…" autocomplete="off"></label>
-      <div class="toolbar-actions"><span id="recordCount" class="muted">0 筆資料</span><button id="newButton" class="button secondary" type="button">新增資料</button><button id="documentButton" class="button primary" type="button" disabled>全部產生 <span id="selectedCount"></span></button></div>
+      <div class="toolbar-actions"><span id="recordCount" class="muted">0 筆資料</span><button id="newButton" class="button secondary" type="button">新增資料</button><button id="documentButton" class="button primary" type="button" disabled>全部產生 <span id="selectedCount"></span></button><button id="slatDocumentButton" class="button secondary" type="button" disabled>下載板條明細</button></div>
     </section>
     <section class="panel print-settings" aria-labelledby="printSettingsTitle">
       <div class="settings-title"><p class="section-kicker">列印資訊</p><h2 id="printSettingsTitle">Packing List 共用資料</h2><p class="muted">以下資料會帶入本次所有頁面。</p></div>
@@ -33,7 +33,7 @@
       <label>總棧板號<input id="totalPallets" type="number" min="1" step="1" required></label>
       <label>總材積<input id="totalVolume" type="number" min="0" step="0.01" required></label>
     </section>
-    <p class="batch-note">「全部產生」會把所有勾選的棧板資料放入同一份 Google 文件；若要產生全表資料，請先清除搜尋，再勾選表格左上角全選。</p>
+    <p class="batch-note">先勾選要處理的資料，再選擇「全部產生」（每棧板兩頁）或「下載板條明細」（PALLET ID 1、2 合併為每棧板一頁）。兩種格式都會產生 Google 文件並顯示連結；若要產生全表資料，請先清除搜尋，再勾選表格左上角全選。</p>
 
     <section id="generationPanel" class="panel generation-panel" hidden aria-live="polite">
       <div class="generation-heading"><div><p class="section-kicker">文件產生進度</p><h2 id="generationStatus">準備中</h2></div><span id="generationPercent" class="generation-percent">0%</span></div>
