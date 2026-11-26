@@ -12,7 +12,7 @@ const FIELDS = [
   { key: 'quantity', label: '支數', column: 'P', type: 'number' }
 ];
 const $ = (selector) => document.querySelector(selector);
-const state = { endpoint: localStorage.getItem('shipment-endpoint') || '', records: [], selected: new Set(), query: '', busy: false, batchRun: null };
+const state = { endpoint: localStorage.getItem('shipment-endpoint') || '', records: [], selected: new Set(), query: '', busy: false, batchRun: null, slatRun: null };
 
 function safeText(value) { return String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[char])); }
 function toast(message) { const el = $('#toast'); el.textContent = message; el.classList.add('show'); clearTimeout(toast.timer); toast.timer = setTimeout(() => el.classList.remove('show'), 2800); }
@@ -24,9 +24,10 @@ function printMetadata() {
   const date = parts.length === 3 ? `${Number(parts[2])}-${months[Number(parts[1]) - 1]}-${parts[0].slice(-2)}` : '';
   return { date, pov: $('#printPov').value.trim(), totalCartons: Number($('#totalCartons').value), totalPallets: Number($('#totalPallets').value), totalVolume: Number($('#totalVolume').value) };
 }
-function hasPrintMetadata() {
+function hasPrintMetadata(type = 'standard') {
   const m = printMetadata();
-  return Boolean(m.date && m.pov && $('#totalCartons').value && $('#totalPallets').value && $('#totalVolume').value && Number.isInteger(m.totalCartons) && m.totalCartons > 0 && Number.isInteger(m.totalPallets) && m.totalPallets > 0 && Number.isFinite(m.totalVolume) && m.totalVolume >= 0);
+  const common = Boolean(m.date && m.pov && $('#totalCartons').value && $('#totalPallets').value && Number.isInteger(m.totalCartons) && m.totalCartons > 0 && Number.isInteger(m.totalPallets) && m.totalPallets > 0);
+  return type === 'slat' ? common : common && Boolean($('#totalVolume').value) && Number.isFinite(m.totalVolume) && m.totalVolume >= 0;
 }
 function parseNumberSpan(value, label, rowNumber) {
   const raw = String(value ?? '').trim().replace(/[–—]/g, '-');
@@ -76,7 +77,8 @@ function render() {
     try { selectedPalletCount = selectedPalletGroups([...state.selected]).length; } catch (_) { /* The generator will report the invalid row when started. */ }
   }
   $('#selectedCount').textContent = state.selected.size ? `(${selectedPalletCount} 棧板)` : '';
-  $('#documentButton').disabled = !state.endpoint || !state.selected.size || !hasPrintMetadata() || state.busy;
+  $('#documentButton').disabled = !state.endpoint || !state.selected.size || !hasPrintMetadata('standard') || state.busy;
+  $('#slatDocumentButton').disabled = !state.endpoint || !state.selected.size || !hasPrintMetadata('slat') || state.busy;
   $('#newButton').disabled = !state.endpoint || state.busy;
   $('#selectAll').checked = rows.length > 0 && rows.every((row) => state.selected.has(Number(row.rowNumber)));
   $('#emptyState').hidden = rows.length > 0;
@@ -128,31 +130,38 @@ function setGenerationProgress(run, message) {
   $('#generationProgress').value = percent;
   $('#generationPercent').textContent = `${percent}%`;
   const links = [];
-  if (run.docUrl) links.push(`<li><span>Google 文件（${run.groups.length * 2} 頁）</span><a href="${safeText(run.docUrl)}" target="_blank" rel="noopener">${safeText(run.name)} ↗</a></li>`);
+  if (run.docUrl) links.push(`<li><span>Google 文件（${run.pageCount} 頁）</span><a href="${safeText(run.docUrl)}" target="_blank" rel="noopener">${safeText(run.name)} ↗</a></li>`);
   $('#documentLinks').innerHTML = links.join('');
 }
-function startGeneration(rowNumbers, groups, metadata) {
-  return { rowNumbers, groups, metadata, nextIndex: 0, docId: '', docUrl: '', name: '', completed: false };
+function startGeneration(rowNumbers, groups, metadata, pageCount) {
+  return { rowNumbers, groups, metadata, pageCount, nextIndex: 0, docId: '', docUrl: '', name: '', completed: false };
 }
-async function generateAll() {
+async function generateAll(type = 'standard') {
   const selectedRows = [...state.selected].sort((a, b) => a - b);
   if (!selectedRows.length || state.busy) return;
-  if (!hasPrintMetadata()) { toast('請填妥日期、POV、總箱號、總棧板號及總材積。'); return; }
+  if (!hasPrintMetadata(type)) {
+    const required = type === 'slat' ? '日期、POV、總箱號及總棧板號' : '日期、POV、總箱號、總棧板號及總材積';
+    toast(`請填妥${required}。`); return;
+  }
   let groups;
   try { groups = selectedPalletGroups(selectedRows); }
   catch (error) { toast(error.message); setStatus(error.message, 'error'); return; }
   const metadata = printMetadata();
-  const sameRun = state.batchRun && sameRows(state.batchRun.rowNumbers, selectedRows) && JSON.stringify(state.batchRun.metadata) === JSON.stringify(metadata);
-  if (!sameRun || state.batchRun.completed) {
-    state.batchRun = startGeneration(selectedRows, groups, metadata);
+  const runKey = type === 'slat' ? 'slatRun' : 'batchRun';
+  const pageCount = groups.length * (type === 'slat' ? 1 : 2);
+  const currentRun = state[runKey];
+  const sameRun = currentRun && sameRows(currentRun.rowNumbers, selectedRows) && JSON.stringify(currentRun.metadata) === JSON.stringify(metadata);
+  if (!sameRun || currentRun.completed) {
+    state[runKey] = startGeneration(selectedRows, groups, metadata, pageCount);
     $('#documentLinks').innerHTML = '';
   }
-  const run = state.batchRun;
+  const run = state[runKey];
   state.busy = true; render();
   try {
     if (!run.docId) {
       const firstRecord = state.records.find((record) => Number(record.rowNumber) === selectedRows[0]);
-      const started = await api('start', { metadata: run.metadata, po: firstRecord?.po || '', totalPages: run.groups.length * 2 }, 60000);
+      const action = type === 'slat' ? 'startSlat' : 'start';
+      const started = await api(action, { metadata: run.metadata, po: firstRecord?.po || '', totalPages: run.pageCount }, 60000);
       run.docId = started.docId; run.docUrl = started.url; run.name = started.name;
       setGenerationProgress(run, '文件已建立，正在填入全部棧板資料…');
     }
@@ -162,22 +171,27 @@ async function generateAll() {
       const start = run.nextIndex;
       const end = Math.min(start + internalChunkSize, run.groups.length);
       const palletGroups = run.groups.slice(start, end);
-      setGenerationProgress(run, `正在將全部棧板資料寫入同一份文件（完成 ${run.nextIndex} / ${run.groups.length} 個）…`);
-      await api('append', { docId: run.docId, palletGroups, metadata: run.metadata, firstChunk: start === 0 }, 300000);
+      const verb = type === 'slat' ? '產生板條明細' : '將全部棧板資料寫入同一份文件';
+      setGenerationProgress(run, `正在${verb}（完成 ${run.nextIndex} / ${run.groups.length} 個）…`);
+      const action = type === 'slat' ? 'appendSlat' : 'append';
+      await api(action, { docId: run.docId, palletGroups, metadata: run.metadata, firstChunk: start === 0 }, 300000);
       run.nextIndex = end;
       setGenerationProgress(run, `已寫入 ${run.nextIndex} / ${run.groups.length} 個棧板`);
     }
     run.completed = true;
-    setGenerationProgress(run, `全部完成：${run.groups.length} 個棧板，Google 文件已建立`);
-    toast('Google 文件已產生');
+    const label = type === 'slat' ? '板條明細' : 'Packing List';
+    setGenerationProgress(run, `全部完成：${run.groups.length} 個棧板，${label} Google 文件已建立`);
+    toast(`${label} Google 文件已產生`);
   } catch (error) {
-    setGenerationProgress(run, `產生中斷：${error.message}；已完成 ${run.nextIndex} / ${run.groups.length} 個棧板。再按「全部產生」可從中斷處繼續。`);
+    const resumeButton = type === 'slat' ? '下載板條明細' : '全部產生';
+    setGenerationProgress(run, `產生中斷：${error.message}；已完成 ${run.nextIndex} / ${run.groups.length} 個棧板。再按「${resumeButton}」可從中斷處繼續。`);
     toast(error.message);
   } finally {
     state.busy = false; render();
   }
 }
-$('#documentButton').addEventListener('click', generateAll);
+$('#documentButton').addEventListener('click', () => generateAll('standard'));
+$('#slatDocumentButton').addEventListener('click', () => generateAll('slat'));
 ['printDate','printPov','totalCartons','totalPallets','totalVolume'].forEach((id) => $(`#${id}`).addEventListener('input', render));
 $('#selectAll').addEventListener('change', (event) => { for (const row of filteredRecords()) event.target.checked ? state.selected.add(Number(row.rowNumber)) : state.selected.delete(Number(row.rowNumber)); render(); });
 $('#tableBody').addEventListener('click', (event) => { const button = event.target.closest('[data-edit]'); if (button) openForm(state.records.find((row) => Number(row.rowNumber) === Number(button.dataset.edit))); });
