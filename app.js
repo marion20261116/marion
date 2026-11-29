@@ -78,7 +78,8 @@ function render() {
   }
   $('#selectedCount').textContent = state.selected.size ? `(${selectedPalletCount} 棧板)` : '';
   $('#documentButton').disabled = !state.endpoint || !state.selected.size || !hasPrintMetadata('standard') || state.busy;
-  $('#slatDocumentButton').disabled = !state.endpoint || !state.selected.size || !hasPrintMetadata('slat') || state.busy;
+  const slatButton = $('#slatDocumentButton');
+  if (slatButton) slatButton.disabled = !state.endpoint || !state.selected.size || !hasPrintMetadata('slat') || state.busy;
   $('#newButton').disabled = !state.endpoint || state.busy;
   $('#selectAll').checked = rows.length > 0 && rows.every((row) => state.selected.has(Number(row.rowNumber)));
   $('#emptyState').hidden = rows.length > 0;
@@ -183,7 +184,7 @@ async function generateAll(type = 'standard') {
     setGenerationProgress(run, `全部完成：${run.groups.length} 個棧板，${label} Google 文件已建立`);
     toast(`${label} Google 文件已產生`);
   } catch (error) {
-    const resumeButton = type === 'slat' ? '下載板條明細' : '全部產生';
+    const resumeButton = type === 'slat' ? '下載板條明細' : '下載正側麥';
     setGenerationProgress(run, `產生中斷：${error.message}；已完成 ${run.nextIndex} / ${run.groups.length} 個棧板。再按「${resumeButton}」可從中斷處繼續。`);
     toast(error.message);
   } finally {
@@ -191,7 +192,8 @@ async function generateAll(type = 'standard') {
   }
 }
 $('#documentButton').addEventListener('click', () => generateAll('standard'));
-$('#slatDocumentButton').addEventListener('click', () => generateAll('slat'));
+const slatButton = $('#slatDocumentButton');
+if (slatButton) slatButton.addEventListener('click', () => generateAll('slat'));
 ['printDate','printPov','totalCartons','totalPallets','totalVolume'].forEach((id) => $(`#${id}`).addEventListener('input', render));
 $('#selectAll').addEventListener('change', (event) => { for (const row of filteredRecords()) event.target.checked ? state.selected.add(Number(row.rowNumber)) : state.selected.delete(Number(row.rowNumber)); render(); });
 $('#tableBody').addEventListener('click', (event) => { const button = event.target.closest('[data-edit]'); if (button) openForm(state.records.find((row) => Number(row.rowNumber) === Number(button.dataset.edit))); });
