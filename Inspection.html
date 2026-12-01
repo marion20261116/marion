@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="從 168 分頁篩選採購單與物料資料，更新驗貨資料分頁。">
+  <title>驗貨資料同步</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="inspection.css?v=mx-v1">
+</head>
+<body>
+  <main class="shell inspection-shell">
+    <header class="topbar">
+      <div><p class="eyebrow">INSPECTION WORKSPACE</p><h1>驗貨資料同步</h1><p class="subhead">從「168」或「MX」整理資料，分別寫入對應的驗貨分頁。</p></div>
+      <a class="button secondary" href="index.html">回出貨資料工作台</a>
+    </header>
+
+    <section class="panel connection-panel" aria-labelledby="connectionTitle">
+      <div><p class="section-kicker">連線設定</p><h2 id="connectionTitle">Apps Script Web App</h2><p class="muted">會沿用出貨工作台儲存的網址；若尚未設定，請貼上相同的 /exec 網址。</p></div>
+      <form id="connectionForm" class="connection-form"><label class="sr-only" for="endpointInput">Apps Script Web App 網址</label><input id="endpointInput" type="url" placeholder="https://script.google.com/macros/s/.../exec" required><button class="button primary" type="submit">連線</button></form>
+      <p id="connectionStatus" class="status" role="status">尚未連線</p>
+    </section>
+
+    <section class="panel inspection-panel" aria-labelledby="syncTitle">
+      <div><p class="section-kicker">來源與篩選</p><h2 id="syncTitle">選擇驗貨資料來源</h2><p class="muted">168：保留每種物料首個採購單號的資料列。MX：每種料號只保留第一筆完整 A–Q 資料，同料號後續列略過。</p></div>
+      <div class="sync-actions"><button id="sync168Button" class="button primary" type="button" disabled>168驗貨</button><button id="syncMxButton" class="button primary" type="button" disabled>MX驗貨</button></div>
+      <p class="sync-note">168：輸出 A–N 欄到「驗貨資料」。MX：輸出 A–Q 全欄到「MX驗貨」。執行前會確認並更新目標分頁內容。</p>
+    </section>
+
+    <section id="resultPanel" class="panel result-panel" hidden aria-live="polite">
+      <div class="result-heading"><div><p class="section-kicker">同步結果</p><h2 id="resultSummary">尚未同步</h2></div><a id="outputLink" class="button secondary" href="#" target="_blank" rel="noopener">開啟驗貨資料</a></div>
+      <p id="resultDetails" class="muted"></p>
+      <div class="table-scroll"><table><thead id="previewHead"></thead><tbody id="previewBody"></tbody></table></div>
+      <p id="previewNote" class="muted preview-note"></p>
+    </section>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  </main>
+  <script src="inspection.js?v=inspection-v5" defer></script>
+</body>
+</html>
+
+
+
+
+
+

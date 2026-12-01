@@ -12,7 +12,7 @@
   <main class="shell">
     <header class="topbar">
       <div><p class="eyebrow">OPERATIONS WORKSPACE</p><h1>出貨資料工作台</h1><p class="subhead">搜尋、更新試算表資料，並產生 Google 文件。</p></div>
-      <button id="reloadButton" class="button secondary" type="button">重新載入</button>
+      <nav class="topbar-actions"><a class="button secondary" href="Inspection.html">驗貨資料</a><button id="reloadButton" class="button secondary" type="button">重新載入</button></nav>
     </header>
 
     <section class="panel connection-panel" aria-labelledby="connectionTitle">
@@ -49,6 +49,9 @@
 
   <dialog id="recordDialog" class="record-dialog"><form id="recordForm" method="dialog"><div class="dialog-heading"><div><p class="section-kicker">試算表資料</p><h2 id="dialogTitle">新增資料</h2></div><button class="icon-button" type="button" data-close aria-label="關閉">×</button></div><input type="hidden" name="rowNumber"><div id="formFields" class="form-grid"></div><div class="dialog-actions"><button class="button secondary" type="button" data-close>取消</button><button id="saveButton" class="button primary" type="submit">儲存</button></div></form></dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script src="app.js?v=slat-v2" defer></script>
+  <script src="app.js?v=shipment-v3" defer></script>
 </body>
 </html>
+
+
+
