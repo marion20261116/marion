@@ -228,7 +228,12 @@ $('#documentButton').addEventListener('click', () => generateAll('standard'));
 const slatButton = $('#slatDocumentButton');
 if (slatButton) slatButton.addEventListener('click', () => generateAll('slat'));
 ['printDate','printPov','totalCartons','totalPallets','totalVolume'].forEach((id) => $(`#${id}`).addEventListener('input', render));
-$('#selectAll').addEventListener('change', (event) => { for (const row of filteredRecords()) event.target.checked ? state.selected.add(Number(row.rowNumber)) : state.selected.delete(Number(row.rowNumber)); render(); });
+// The select-all checkbox is rebuilt by render(), so listen on its stable parent.
+$('#tableHead').addEventListener('change', (event) => {
+  if (event.target.id !== 'selectAll') return;
+  for (const row of filteredRecords()) event.target.checked ? state.selected.add(Number(row.rowNumber)) : state.selected.delete(Number(row.rowNumber));
+  render();
+});
 $('#tableBody').addEventListener('click', (event) => { const button = event.target.closest('[data-edit]'); if (button) openForm(state.records.find((row) => Number(row.rowNumber) === Number(button.dataset.edit))); });
 $('#tableBody').addEventListener('change', (event) => { const box = event.target.closest('[data-select]'); if (!box) return; const row = Number(box.dataset.select); box.checked ? state.selected.add(row) : state.selected.delete(row); render(); });
 $('#recordForm').addEventListener('submit', async (event) => {
