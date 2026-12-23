@@ -1,4 +1,4 @@
-const FIELDS = [
+const FIELDS_067 = [
   { key: 'po', label: '客戶採購單號', column: 'A' },
   { key: 'pallet', label: '棧板號碼', column: 'C' },
   { key: 'palletId', label: '棧板 ID', column: 'R', type: 'select' },
@@ -11,13 +11,19 @@ const FIELDS = [
   { key: 'grossWeight', label: '單毛重', column: 'N', type: 'number' },
   { key: 'quantity', label: '支數', column: 'P', type: 'number' }
 ];
+const FIELDS_066 = FIELDS_067.concat([
+  { key: 'packingQuantity', label: '裝箱數量（J）', column: 'J', type: 'number' },
+  { key: 'packageMethod', label: '包裝方式（Q）', column: 'Q' }
+]);
 const $ = (selector) => document.querySelector(selector);
-const state = { endpoint: localStorage.getItem('shipment-endpoint') || '', records: [], selected: new Set(), query: '', busy: false, batchRun: null, slatRun: null };
+const savedSheet = localStorage.getItem('shipment-sheet') || '067';
+const state = { endpoint: localStorage.getItem('shipment-endpoint') || '', sheetName: savedSheet === '066' ? '066' : '067', records: [], selected: new Set(), query: '', busy: false, batchRun: null, slatRun: null };
 
 function safeText(value) { return String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[char])); }
 function toast(message) { const el = $('#toast'); el.textContent = message; el.classList.add('show'); clearTimeout(toast.timer); toast.timer = setTimeout(() => el.classList.remove('show'), 2800); }
 function setStatus(message, kind = '') { const el = $('#connectionStatus'); el.textContent = message; el.dataset.kind = kind; }
-function filteredRecords() { const query = state.query.trim().toLocaleLowerCase(); return state.records.filter((record) => !query || FIELDS.some((field) => String(record[field.key] ?? '').toLocaleLowerCase().includes(query))); }
+function activeFields() { return state.sheetName === '066' ? FIELDS_066 : FIELDS_067; }
+function filteredRecords() { const query = state.query.trim().toLocaleLowerCase(); return state.records.filter((record) => !query || activeFields().some((field) => String(record[field.key] ?? '').toLocaleLowerCase().includes(query))); }
 function printMetadata() {
   const parts = $('#printDate').value.split('-');
   const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -25,6 +31,7 @@ function printMetadata() {
   return { date, pov: $('#printPov').value.trim(), totalCartons: Number($('#totalCartons').value), totalPallets: Number($('#totalPallets').value), totalVolume: Number($('#totalVolume').value) };
 }
 function hasPrintMetadata(type = 'standard') {
+  if (type === 'slat' && state.sheetName === '066') return true;
   const m = printMetadata();
   const common = Boolean(m.date && m.pov && $('#totalCartons').value && $('#totalPallets').value && Number.isInteger(m.totalCartons) && m.totalCartons > 0 && Number.isInteger(m.totalPallets) && m.totalPallets > 0);
   return type === 'slat' ? common : common && Boolean($('#totalVolume').value) && Number.isFinite(m.totalVolume) && m.totalVolume >= 0;
@@ -57,6 +64,7 @@ function palletAssignments(record) {
   }));
 }
 function selectedPalletGroups(rowNumbers) {
+  if (state.sheetName === '066') return selectedSlat066PalletGroups(rowNumbers);
   const selected = new Set(rowNumbers); const groups = new Map();
   for (const record of state.records) {
     const row = Number(record.rowNumber); if (!selected.has(row)) continue;
@@ -68,23 +76,40 @@ function selectedPalletGroups(rowNumbers) {
   }
   return [...groups.values()].sort((a,b) => Number(a.pallet) - Number(b.pallet) || a.pallet.localeCompare(b.pallet));
 }
+function selectedSlat066PalletGroups(rowNumbers) {
+  const selected = new Set(rowNumbers); const groups = new Map();
+  for (const record of state.records) {
+    const row = Number(record.rowNumber); if (!selected.has(row)) continue;
+    const pallets = parseNumberSpan(record.pallet, 'C 欄棧板號碼', row);
+    for (let palletNumber = pallets.start; palletNumber <= pallets.end; palletNumber++) {
+      const pallet = String(palletNumber); const po = String(record.po ?? ''); const key = `${po}\u0000${pallet}`;
+      if (!groups.has(key)) groups.set(key, { pallet, po, entries: [] });
+      groups.get(key).entries.push({ rowNumber: row });
+    }
+  }
+  return [...groups.values()].sort((a,b) => Number(a.pallet) - Number(b.pallet) || a.pallet.localeCompare(b.pallet));
+}
 
 function render() {
-  const rows = filteredRecords(); const body = $('#tableBody');
+  const rows = filteredRecords(); const body = $('#tableBody'); const fields = activeFields();
+  $('#tableHead').innerHTML = `<tr><th><input id="selectAll" type="checkbox" aria-label="選取目前顯示的全部資料"></th>${fields.map((field) => `<th>${safeText(field.label)}</th>`).join('')}<th>操作</th></tr>`;
   $('#recordCount').textContent = `${rows.length} 筆資料`;
   let selectedPalletCount = 0;
   if (state.selected.size) {
     try { selectedPalletCount = selectedPalletGroups([...state.selected]).length; } catch (_) { /* The generator will report the invalid row when started. */ }
   }
   $('#selectedCount').textContent = state.selected.size ? `(${selectedPalletCount} 棧板)` : '';
-  $('#documentButton').disabled = !state.endpoint || !state.selected.size || !hasPrintMetadata('standard') || state.busy;
+  $('#documentButton').hidden = state.sheetName === '066';
+  $('#documentButton').disabled = state.sheetName === '066' || !state.endpoint || !state.selected.size || !hasPrintMetadata('standard') || state.busy;
   const slatButton = $('#slatDocumentButton');
   if (slatButton) slatButton.disabled = !state.endpoint || !state.selected.size || !hasPrintMetadata('slat') || state.busy;
+  $('#printSettings').hidden = state.sheetName === '066';
+  $('#sheetSelect').value = state.sheetName;
   $('#newButton').disabled = !state.endpoint || state.busy;
   $('#selectAll').checked = rows.length > 0 && rows.every((row) => state.selected.has(Number(row.rowNumber)));
   $('#emptyState').hidden = rows.length > 0;
-  if (!rows.length) { body.innerHTML = `<tr><td colspan="13" class="empty">${state.records.length ? '沒有符合的資料。' : '連線後會在這裡顯示資料。'}</td></tr>`; return; }
-  body.innerHTML = rows.map((row) => `<tr><td><input type="checkbox" data-select="${Number(row.rowNumber)}" aria-label="選取第 ${Number(row.rowNumber)} 列" ${state.selected.has(Number(row.rowNumber)) ? 'checked' : ''}></td>${FIELDS.map((field) => `<td title="${safeText(row[field.key])}">${safeText(row[field.key])}</td>`).join('')}<td><button class="row-action" data-edit="${Number(row.rowNumber)}">編輯</button></td></tr>`).join('');
+  if (!rows.length) { body.innerHTML = `<tr><td colspan="${fields.length + 2}" class="empty">${state.records.length ? '沒有符合的資料。' : `連線後會在「${state.sheetName}」分頁顯示資料。`}</td></tr>`; return; }
+  body.innerHTML = rows.map((row) => `<tr><td><input type="checkbox" data-select="${Number(row.rowNumber)}" aria-label="選取第 ${Number(row.rowNumber)} 列" ${state.selected.has(Number(row.rowNumber)) ? 'checked' : ''}></td>${fields.map((field) => `<td title="${safeText(row[field.key])}">${safeText(row[field.key])}</td>`).join('')}<td><button class="row-action" data-edit="${Number(row.rowNumber)}">編輯</button></td></tr>`).join('');
 }
 
 function api(action, data = {}, timeoutMs = 25000) {
@@ -105,15 +130,16 @@ function api(action, data = {}, timeoutMs = 25000) {
 async function loadRecords() {
   if (!state.endpoint) return;
   state.busy = true; render(); setStatus('正在讀取試算表…');
-  try { const result = await api('list'); state.records = result.records || []; state.selected.clear(); setStatus(`已載入 ${state.records.length} 筆資料`, 'success'); render(); }
+  try { const result = await api('list', { sheetName: state.sheetName }); state.records = result.records || []; state.selected.clear(); setStatus(`已載入「${state.sheetName}」分頁 ${state.records.length} 筆資料`, 'success'); render(); }
   catch (error) { setStatus(error.message, 'error'); toast(error.message); }
   finally { state.busy = false; render(); }
 }
 
 function openForm(record = {}) {
+  const fields = activeFields();
   $('#recordForm').reset(); $('#recordForm [name="rowNumber"]').value = record.rowNumber || '';
   $('#dialogTitle').textContent = record.rowNumber ? `編輯資料 · 第 ${record.rowNumber} 列` : '新增資料';
-  $('#formFields').innerHTML = FIELDS.map((field) => field.type === 'select'
+  $('#formFields').innerHTML = fields.map((field) => field.type === 'select'
     ? `<label class="${field.wide ? 'wide' : ''}">${field.label}<select name="${field.key}" required><option value="">選擇棧板 ID</option><option value="1" ${String(record[field.key]) === '1' ? 'selected' : ''}>1</option><option value="2" ${String(record[field.key]) === '2' ? 'selected' : ''}>2</option><option value="1,2" ${String(record[field.key]).replace(/\s/g,'') === '1,2' ? 'selected' : ''}>1,2</option></select></label>`
     : `<label class="${field.wide ? 'wide' : ''}">${field.label}<input name="${field.key}" type="${field.type || 'text'}" ${field.type === 'number' ? 'step="any"' : ''} value="${safeText(record[field.key])}" required></label>`).join('');
   $('#recordDialog').showModal();
@@ -122,6 +148,13 @@ function openForm(record = {}) {
 $('#connectionForm').addEventListener('submit', (event) => { event.preventDefault(); state.endpoint = $('#endpointInput').value.trim(); localStorage.setItem('shipment-endpoint', state.endpoint); loadRecords(); });
 $('#reloadButton').addEventListener('click', loadRecords);
 $('#searchInput').addEventListener('input', (event) => { state.query = event.target.value; render(); });
+$('#sheetSelect').addEventListener('change', (event) => {
+  state.sheetName = event.target.value === '066' ? '066' : '067';
+  localStorage.setItem('shipment-sheet', state.sheetName);
+  state.records = []; state.selected.clear(); state.batchRun = null; state.slatRun = null;
+  $('#documentLinks').innerHTML = '';
+  render(); loadRecords();
+});
 $('#newButton').addEventListener('click', () => openForm());
 function sameRows(a, b) { return a.length === b.length && a.every((row, index) => row === b[index]); }
 function setGenerationProgress(run, message) {
@@ -161,7 +194,7 @@ async function generateAll(type = 'standard') {
   try {
     if (!run.docId) {
       const firstRecord = state.records.find((record) => Number(record.rowNumber) === selectedRows[0]);
-      const action = type === 'slat' ? 'startSlat' : 'start';
+      const action = type === 'slat' ? (state.sheetName === '066' ? 'startSlat066' : 'startSlat') : 'start';
       const started = await api(action, { metadata: run.metadata, po: firstRecord?.po || '', totalPages: run.pageCount }, 60000);
       run.docId = started.docId; run.docUrl = started.url; run.name = started.name;
       setGenerationProgress(run, '文件已建立，正在填入全部棧板資料…');
@@ -174,13 +207,13 @@ async function generateAll(type = 'standard') {
       const palletGroups = run.groups.slice(start, end);
       const verb = type === 'slat' ? '產生板條明細' : '將全部棧板資料寫入同一份文件';
       setGenerationProgress(run, `正在${verb}（完成 ${run.nextIndex} / ${run.groups.length} 個）…`);
-      const action = type === 'slat' ? 'appendSlat' : 'append';
-      await api(action, { docId: run.docId, palletGroups, metadata: run.metadata, firstChunk: start === 0 }, 300000);
+      const action = type === 'slat' ? (state.sheetName === '066' ? 'appendSlat066' : 'appendSlat') : 'append';
+      await api(action, { docId: run.docId, palletGroups, metadata: run.metadata, firstChunk: start === 0, sheetName: state.sheetName }, 300000);
       run.nextIndex = end;
       setGenerationProgress(run, `已寫入 ${run.nextIndex} / ${run.groups.length} 個棧板`);
     }
     run.completed = true;
-    const label = type === 'slat' ? '板條明細' : 'Packing List';
+    const label = type === 'slat' ? `板條明細 ${state.sheetName}` : '正側麥';
     setGenerationProgress(run, `全部完成：${run.groups.length} 個棧板，${label} Google 文件已建立`);
     toast(`${label} Google 文件已產生`);
   } catch (error) {
@@ -199,16 +232,17 @@ $('#selectAll').addEventListener('change', (event) => { for (const row of filter
 $('#tableBody').addEventListener('click', (event) => { const button = event.target.closest('[data-edit]'); if (button) openForm(state.records.find((row) => Number(row.rowNumber) === Number(button.dataset.edit))); });
 $('#tableBody').addEventListener('change', (event) => { const box = event.target.closest('[data-select]'); if (!box) return; const row = Number(box.dataset.select); box.checked ? state.selected.add(row) : state.selected.delete(row); render(); });
 $('#recordForm').addEventListener('submit', async (event) => {
-  event.preventDefault(); const form = new FormData(event.currentTarget); const record = Object.fromEntries(FIELDS.map((field) => [field.key, form.get(field.key)]));
-  for (const field of FIELDS.filter((item) => item.type === 'number')) record[field.key] = Number(record[field.key]);
+  event.preventDefault(); const form = new FormData(event.currentTarget); const fields = activeFields(); const record = Object.fromEntries(fields.map((field) => [field.key, form.get(field.key)]));
+  for (const field of fields.filter((item) => item.type === 'number')) record[field.key] = Number(record[field.key]);
   const rowNumber = Number(form.get('rowNumber')); $('#saveButton').disabled = true;
-  try { await api(rowNumber ? 'update' : 'create', rowNumber ? { rowNumber, record } : { record }); $('#recordDialog').close(); toast('資料已儲存'); await loadRecords(); }
+  try { await api(rowNumber ? 'update' : 'create', rowNumber ? { sheetName: state.sheetName, rowNumber, record } : { sheetName: state.sheetName, record }); $('#recordDialog').close(); toast('資料已儲存'); await loadRecords(); }
   catch (error) { toast(error.message); }
   finally { $('#saveButton').disabled = false; }
 });
 document.querySelectorAll('[data-close]').forEach((button) => button.addEventListener('click', () => $('#recordDialog').close()));
 
 $('#endpointInput').value = state.endpoint;
+$('#sheetSelect').value = state.sheetName;
 const today = new Date();
 $('#printDate').value = new Date(today.getTime() - today.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 if (state.endpoint) loadRecords(); else render();

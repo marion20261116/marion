@@ -12,7 +12,7 @@
   <main class="shell">
     <header class="topbar">
       <div><p class="eyebrow">OPERATIONS WORKSPACE</p><h1>出貨資料工作台</h1><p class="subhead">搜尋、更新試算表資料，並產生 Google 文件。</p></div>
-      <nav class="topbar-actions"><a class="button secondary" href="Inspection.html">驗貨資料</a><button id="reloadButton" class="button secondary" type="button">重新載入</button></nav>
+      <button id="reloadButton" class="button secondary" type="button">重新載入</button>
     </header>
 
     <section class="panel connection-panel" aria-labelledby="connectionTitle">
@@ -22,10 +22,11 @@
     </section>
 
     <section class="toolbar" aria-label="資料操作">
+      <label class="source-sheet">資料分頁<select id="sheetSelect"><option value="067" selected>067</option><option value="066">066</option></select></label>
       <label class="search-box"><span class="sr-only">搜尋資料</span><span aria-hidden="true">⌕</span><input id="searchInput" type="search" placeholder="搜尋採購單、棧板、SKU…" autocomplete="off"></label>
       <div class="toolbar-actions"><span id="recordCount" class="muted">0 筆資料</span><button id="newButton" class="button secondary" type="button">新增資料</button><button id="documentButton" class="button primary" type="button" disabled>下載正側麥 <span id="selectedCount"></span></button><button id="slatDocumentButton" class="button secondary" type="button" disabled>下載板條明細</button></div>
     </section>
-    <section class="panel print-settings" aria-labelledby="printSettingsTitle">
+    <section id="printSettings" class="panel print-settings" aria-labelledby="printSettingsTitle">
       <div class="settings-title"><p class="section-kicker">列印資訊</p><h2 id="printSettingsTitle">Packing List 共用資料</h2><p class="muted">以下資料會帶入本次所有頁面。</p></div>
       <label>DATE<input id="printDate" type="date" required></label>
       <label>POV<input id="printPov" type="text" required placeholder="輸入 POV"></label>
@@ -33,7 +34,7 @@
       <label>總棧板號<input id="totalPallets" type="number" min="1" step="1" required></label>
       <label>總材積<input id="totalVolume" type="number" min="0" step="0.01" required></label>
     </section>
-    <p class="batch-note">先勾選要處理的資料，再選擇「下載正側麥」（每棧板兩頁）或「下載板條明細」（PALLET ID 1、2 合併為每棧板一頁）。兩種格式都會產生 Google 文件並顯示連結；若要產生全表資料，請先清除搜尋，再勾選表格左上角全選。</p>
+    <p class="batch-note">先選資料分頁，再勾選要處理的資料。「下載正側麥」使用 067 範本；「下載板條明細」在 066 分頁使用 Q=66 範本，在 067 分頁使用 067 範本。完成後會顯示 Google 文件連結。</p>
 
     <section id="generationPanel" class="panel generation-panel" hidden aria-live="polite">
       <div class="generation-heading"><div><p class="section-kicker">文件產生進度</p><h2 id="generationStatus">準備中</h2></div><span id="generationPercent" class="generation-percent">0%</span></div>
@@ -41,17 +42,14 @@
       <ol id="documentLinks" class="document-links"></ol>
     </section>
     <section class="panel table-panel" aria-label="試算表資料">
-      <div class="table-scroll"><table><thead><tr><th><input id="selectAll" type="checkbox" aria-label="選取目前顯示的全部資料"></th><th>客戶採購單號</th><th>棧板號碼</th><th>棧板 ID (R)</th><th>物料說明</th><th>SKU</th><th>客戶品號</th><th>箱號開始</th><th>箱號結束</th><th>單材積</th><th>單毛重</th><th>支數</th><th>操作</th></tr></thead><tbody id="tableBody"><tr><td colspan="13" class="empty">連線後會在這裡顯示資料。</td></tr></tbody></table></div>
+      <div class="table-scroll"><table><thead id="tableHead"></thead><tbody id="tableBody"><tr><td colspan="15" class="empty">連線後會在這裡顯示資料。</td></tr></tbody></table></div>
       <div id="emptyState" class="empty-state" hidden><span class="empty-icon">▤</span><h3>沒有符合的資料</h3><p>調整搜尋條件，或新增一筆資料。</p></div>
     </section>
-    <footer>欄位依試算表 A、C、E、F、G、H、I、M、N、P、R 欄固定對應。</footer>
+    <footer>067 分頁沿用既有欄位；066 分頁另讀取 J 欄裝箱數量與 Q 欄包裝方式。</footer>
   </main>
 
   <dialog id="recordDialog" class="record-dialog"><form id="recordForm" method="dialog"><div class="dialog-heading"><div><p class="section-kicker">試算表資料</p><h2 id="dialogTitle">新增資料</h2></div><button class="icon-button" type="button" data-close aria-label="關閉">×</button></div><input type="hidden" name="rowNumber"><div id="formFields" class="form-grid"></div><div class="dialog-actions"><button class="button secondary" type="button" data-close>取消</button><button id="saveButton" class="button primary" type="submit">儲存</button></div></form></dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script src="app.js?v=shipment-v3" defer></script>
+  <script src="app.js?v=sheet-066-067" defer></script>
 </body>
 </html>
-
-
-

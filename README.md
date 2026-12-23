@@ -1,6 +1,6 @@
 # 出貨資料工作台
 
-獨立前端部署在 GitHub Pages，Apps Script 以試算表資料為準，提供讀取、新增、編輯和 Google 文件產生功能。資料欄固定映射如下：
+獨立前端部署在 GitHub Pages，Apps Script 以試算表資料為準，提供讀取、新增、編輯和 Google 文件產生功能。工作台可切換 `066`、`067` 兩個試算表分頁；`067` 沿用既有欄位，`066` 另外讀取 J、Q 欄。
 
 | 試算表欄位 | 欄名 | 網頁欄位 key |
 | --- | --- | --- |
@@ -14,18 +14,20 @@
 | M | 單材積 | `volume` |
 | N | 單毛重 | `grossWeight` |
 | P | 支數 | `quantity` |
+| Q | 包裝方式（066 填 `66`） | `packageMethod`（僅 066） |
 | R | 棧板 ID（填 `1`、`2` 或 `1,2`） | `palletId` |
+| J | 裝箱數量 | `packingQuantity`（僅 066） |
 
-B、D、J、K、L、O、Q 欄目前不輸出到文件；POV 改由列印資訊輸入框填寫。PART NUMBER 使用 G 欄客戶品號，D 欄料號不列印。
+B、D、K、L、O 欄目前不輸出到文件；POV 改由列印資訊輸入框填寫。PART NUMBER 使用 G 欄客戶品號，D 欄料號不列印。
 
 ## 架構與資料流程
 
 1. 使用者在 GitHub Pages 開啟 `index.html`，輸入 Apps Script Web App 網址。
-2. 前端透過 JSONP 呼叫 Apps Script `list`，讀取指定工作表並顯示固定欄位。搜尋在瀏覽器端進行。
-3. 新增和編輯時，Apps Script 只更新 A、C、E、F、G、H、I、M、N、P、R 欄，不動其他欄位；新增列加在資料最後面。
+2. 前端透過 JSONP 呼叫 Apps Script `list`，讀取工作台選定的 `066` 或 `067` 分頁並顯示對應欄位。搜尋在瀏覽器端進行。
+3. 新增和編輯時，Apps Script 只更新目前分頁所需欄位；`067` 維持 A、C、E、F、G、H、I、M、N、P、R 欄，`066` 另外更新 J、Q 欄。
 4. 在列印資訊輸入 DATE、POV、總箱號、總棧板號及總材積。勾選資料後可選擇兩種輸出：
    - 「下載正側麥」：每棧板產生 PALLET ID 1、2 各一頁（每組兩頁）。
-   - 「下載板條明細」：將 PALLET ID 1、2 的明細依序放在同一頁，每棧板一頁；各 ID 只在其第一筆明細列顯示。
+   - 「下載板條明細」：在 `066` 分頁檢查 Q=66 並使用 066 範本；在 `067` 分頁使用 067 範本，每個棧板輸出一頁。
    兩種模式都建立 Google 文件並顯示連結，不自動匯出 Word/PDF。背景每次送出 10 個棧板組，畫面顯示整體進度；分段不限制一次選取的棧板數。按鈕旁的數字代表目前選取的棧板組數。
 5. R=`1` 將該列放在 ID 1 頁並顯示 H 箱號；R=`2` 放在 ID 2 頁並顯示 I 箱號。R=`1,2` 且 H、I 不同時，該明細分別放在兩頁；H、I 相同時必須在 R 明確選 `1` 或 `2`。每頁 G/W 為該頁明細 N 欄加總。
 6. 日期、POV、總箱號、總棧板號、總材積在產生前輸入，會套用到本次所有頁面。日期輸出格式為 `16-Nov-26`。
@@ -58,15 +60,15 @@ B、D、J、K、L、O、Q 欄目前不輸出到文件；POV 改由列印資訊�
 
 ### 板條列印範本
 
-板條列印使用另一份 Google 文件範本（`SLAT_TEMPLATE_DOC_ID`），不需要毛重合計或材積頁尾標記。抬頭放 `{{date}}`、`{{pov}}`、`{{po}}`、`{{pallet}}`、`{{total_pallets}}`；明細列放 `{{pallet_id}}`、`{{carton_no}}`、`{{total_cartons}}`、`{{part_number}}`、`{{sku}}`、`{{description}}`、`{{quantity}}`、`{{gross_weight}}`。PALLET ID 1 的明細先列、PALLET ID 2 的明細接續列出；每個 ID 只在自己的第一筆明細列顯示 ID 數字。`CARTON NO` 儲存格可排成 `{{carton_no}} OF {{total_cartons}}`。固定地址、公司資訊、REFERENCE 空白及 Made in TAIWAN 保持原樣。範本明細表留一列含 `{{carton_no}}` 的範本列供程式複製。板條明細不需要填工作台的「總材積」欄位。
+板條列印有兩份 Google 文件範本。`067` 分頁沿用既有 067 標記與讀取欄位。`066` 分頁使用 066 範本，抬頭放 `{{po}}`、`{{pallet}}`；明細列放 `{{sku}}`（F 欄 OE 號）、`{{part_number}}`（G 欄客戶品號）、`{{packing_quantity}}`（J 欄裝箱數量）、`{{pcs}}`（P 欄支數）、`{{gross_weight}}`（N 欄單毛重）。066 範本保留一列含 `{{packing_quantity}}` 的明細範本列；板條明細不需要填列印資訊中的總材積。
 
 ## 設定與部署
 
 ### 1. 設定 Google Apps Script
 
-1. 開啟目標試算表，確認標題在第 1 列、資料從第 2 列開始，工作表名稱正確；在 R 欄新增「棧板ID」欄標題，並在每筆資料填 `1`、`2` 或 `1,2`。
+1. 開啟目標試算表，確認有 `066`、`067` 兩個分頁，標題在第 1 列、資料從第 2 列開始；R 欄為棧板 ID，值填 `1`、`2` 或 `1,2`。
 2. 透過「擴充功能 → Apps Script」建立 Apps Script 專案，把本專案的 `Code.gs` 貼入編輯器。
-3. `SPREADSHEET_ID`、`TEMPLATE_DOC_ID`、`SLAT_TEMPLATE_DOC_ID` 與分頁名稱 `表頭資料` 已依你提供的資訊填入。可選擇設定 `OUTPUT_FOLDER_ID`。
+3. `SPREADSHEET_ID`、`TEMPLATE_DOC_ID`、`SLAT_066_TEMPLATE_DOC_ID`、`SLAT_067_TEMPLATE_DOC_ID` 及分頁名稱 `066`、`067` 已依你提供的資訊填入。可選擇設定 `OUTPUT_FOLDER_ID`。
    - ID 是 Google 網址中 `/d/` 後面的字串，例如試算表網址 `/spreadsheets/d/{ID}/edit`、文件網址 `/document/d/{ID}/edit`。
 4. 儲存後，可在編輯器執行 `testConnection`，第一次須授權試算表和 Drive 存取。
 5. 選「部署 → 新增部署 → 網頁應用程式」；執行身分選「我」，存取權限依組織政策設定。複製以 `/exec` 結尾的網址。
