@@ -4,12 +4,22 @@
 *{box-sizing:border-box}body{margin:0;background:#f1f4f7;color:#182633;font-family:"Microsoft JhengHei",Arial,sans-serif}main{padding:20px;max-width:1600px;margin:auto}h1{font-size:24px;margin:0 0 12px}.panel{background:white;padding:16px;border:1px solid #ccd6df;border-radius:8px;margin-bottom:14px}.controls{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:8px 0}button,select,input{font:inherit}button,select{padding:8px 12px;border:1px solid #aab8c3;border-radius:5px;background:white}button{cursor:pointer}.primary{background:#23465c;color:white}.status{font-size:14px;color:#42566a}.warn{color:#a22b20;white-space:pre-wrap;font-size:14px}.grid{display:grid;grid-template-columns:repeat(4,minmax(255px,1fr));gap:10px;overflow:auto}.card{background:white;border:1px solid #333;min-width:0}.card table{border-collapse:collapse;width:100%;table-layout:fixed;text-align:center;font-size:13px;color:#111}.card td,.card th{border:1px solid #555;height:34px;padding:3px 2px;overflow-wrap:anywhere;font-weight:normal}.card .yellow{background:#ffff00}.card .blue{background:#ccecff}.card .pallet{background:#fbe2d5}.card input{width:100%;border:0;background:transparent;text-align:center;outline:none;color:#111}.card .slot{font-size:11px;color:#566778;padding:3px 6px}.card.empty{opacity:.75}.maprow{display:flex;gap:10px;align-items:center;margin:6px 0}
 @media(max-width:1100px){.grid{grid-template-columns:repeat(2,minmax(255px,1fr))}}@media(max-width:570px){.grid{grid-template-columns:1fr}}
 @media print{body,main{background:white;margin:0;padding:0}.panel,h1,.slot{display:none!important}.grid{grid-template-columns:repeat(4,1fr);gap:4px;overflow:visible}.card{break-inside:avoid}.card *{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
+.overviewTable{overflow:auto;max-height:480px;margin-top:10px}.overviewTable table{border-collapse:collapse;width:100%;font-size:14px;background:white}.overviewTable th,.overviewTable td{padding:8px;border:1px solid #d5dde4;text-align:left;white-space:nowrap}.overviewTable th{background:#e3edf4;position:sticky;top:0}.panel h2{font-size:19px;margin:0 0 10px}#overviewQuery{min-width:240px;padding:8px} [hidden]{display:none!important}
 </style></head><body><main><h1>盤點資料產生器</h1>
 <section class="panel">
 <div class="controls"><label>載入出貨 Excel <input id="file" type="file" accept=".xlsx"></label><button id="download" class="primary">下載寫入盤點資料 Excel</button><button id="print">列印預覽</button></div>
 <div class="controls"><label>客戶 <input id="customerInput" type="text" placeholder="輸入客戶資料"></label><button id="applyCustomer" disabled>套用至藍色欄位</button></div>
 <div id="status" class="status"></div><div id="warnings" class="warn" role="alert"></div>
 <p class="status">連號依棧板數平均分配出貨數量。黃色為盤點存位，藍色為客戶，可直接填寫或留白。下載後仍為同一個分頁，盤點格會依資料量自動增減。</p>
+</section>
+<section class="panel" id="overviewPanel">
+<h2>盤點總覽搜尋</h2>
+<div class="controls"><label>載入盤點總覽 Excel <input id="overviewFile" type="file" accept=".xlsx"></label></div>
+<div class="controls"><label>搜尋 <input id="overviewQuery" type="text" placeholder="出貨單號、訂單號碼或料號" disabled></label><button id="clearQuery" disabled>清除搜尋</button></div>
+<div id="overviewStatus" class="status" role="status">請先載入寫入盤點資料總覽檔。</div>
+<div id="overviewError" class="warn" role="alert"></div>
+<div class="overviewTable"><table id="resultTable" hidden><thead><tr><th>工作表</th><th>盤點存位</th><th>客戶</th><th>出貨單號</th><th>訂單號碼</th><th>料號</th><th>箱號開始</th><th>出貨數量</th><th>棧板號碼</th></tr></thead><tbody id="resultRows"></tbody></table></div>
+<button id="moreResults" hidden>顯示更多</button>
 </section>
 <section id="mapping" class="panel" hidden></section>
 <div id="grid" class="grid"></div>
@@ -221,6 +231,71 @@ function templateWorkbook(){
  sheet=sheet.replace(/<dimension\b[^>]*\/>/,'<dimension ref="A1:'+String.fromCharCode(64+maxCol)+maxRow+'"/>');
  files[sheetName]=sheet;return zip(files)
 }
+// Read the overview workbook locally. Each inventory card has five columns.
+async function readOverview(buffer){
+ let read=await unzip(buffer),wbText=await read('xl/workbook.xml'),relText=await read('xl/_rels/workbook.xml.rels');
+ if(!wbText||!relText)throw Error('找不到 Excel 工作簿');
+ let sheets=tags(xml(wbText),'sheet'),rels=new Map(tags(xml(relText),'Relationship').map(r=>[r.getAttribute('Id'),r.getAttribute('Target')]));
+ let ssText=await read('xl/sharedStrings.xml'),ss=ssText?tags(xml(ssText),'si').map(s=>tags(s,'t').map(t=>t.textContent).join('')):[];
+ let records=[];
+ for(let sh of sheets){
+  let id=sh.getAttribute('r:id')||sh.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships','id');
+  let target=rels.get(id);if(!target)continue;
+  let path=new URL(target,'https://local.invalid/xl/workbook.xml').pathname.slice(1),text=await read(path);if(!text)continue;
+  let sheetName=sh.getAttribute('name')||'',rows=new Map();
+  for(let row of tags(xml(text),'row')){
+   let rn=Number(row.getAttribute('r')),cells=[];
+   for(let c of tags(row,'c')){
+    let letters=(c.getAttribute('r')||'').match(/^[A-Z]+/)?.[0]||'',col=0;
+    for(let ch of letters)col=col*26+ch.charCodeAt(0)-64;
+    if(!col)continue;
+    let type=c.getAttribute('t'),v=tags(c,'v')[0]?.textContent??'';
+    if(type==='s')v=ss[Number(v)]??'';else if(type==='inlineStr')v=tags(c,'t').map(t=>t.textContent).join('');
+    cells[col-1]=v
+   }
+   rows.set(rn,cells)
+  }
+  for(let [rn,cells] of rows){
+   for(let col of [0,6,12,18]){
+    if(String(cells[col]||'').trim()!=='箱號開始'||!['物料','料號'].includes(String(cells[col+1]||'').trim()))continue;
+    let shipment=rows.get(rn-1)?.[col]||sheetName.match(/\((\d{6,})\)/)?.[1]||'';
+    let customer=rows.get(rn-2)?.[col]||'',location=rows.get(rn-3)?.[col]||'';
+    for(let r=rn+1;r<=rn+4;r++){
+     let v=rows.get(r)||[],material=String(v[col+1]??'').trim();if(!material)continue;
+     records.push({sheet:sheetName,location,customer,shipment,order:v[col+3]??'',material,box:v[col]??'',qty:v[col+2]??'',pallet:v[col+4]??''})
+    }
+   }
+  }
+ }
+ if(!records.length)throw Error('找不到盤點欄位。請使用「寫入盤點資料_完成(總覽).xlsx」格式。');
+ return records
+}
+let overviewRecords=[],overviewName='',resultLimit=200;
+function showOverview(){
+ let query=$('overviewQuery').value.normalize('NFKC').trim().toLowerCase();
+ let matches=overviewRecords.filter(r=>!query||[r.shipment,r.order,r.material].some(v=>String(v).normalize('NFKC').toLowerCase().includes(query)));
+ let body=$('resultRows');body.replaceChildren();
+ for(let r of matches.slice(0,resultLimit)){
+  let tr=el('tr');for(let key of ['sheet','location','customer','shipment','order','material','box','qty','pallet'])tr.append(el('td',r[key]??''));body.append(tr)
+ }
+ $('overviewStatus').textContent=overviewName+'　共 '+overviewRecords.length+' 筆明細，符合 '+matches.length+' 筆'+(matches.length>resultLimit?'，目前顯示 '+resultLimit+' 筆':'');
+ $('resultTable').hidden=matches.length===0;$('moreResults').hidden=matches.length<=resultLimit
+}
+$('overviewFile').onchange=async e=>{
+ let f=e.target.files[0];if(!f)return;
+ $('overviewError').textContent='';$('overviewStatus').textContent='正在讀取總覽…';
+ $('overviewQuery').disabled=true;$('clearQuery').disabled=true;$('resultTable').hidden=true;$('moreResults').hidden=true;
+ try{
+  overviewRecords=await readOverview(await f.arrayBuffer());overviewName=f.name;resultLimit=200;
+  $('overviewQuery').value='';$('overviewQuery').disabled=false;$('clearQuery').disabled=false;showOverview()
+ }catch(err){
+  overviewRecords=[];overviewName='';$('resultRows').replaceChildren();
+  $('overviewStatus').textContent='尚未載入總覽';$('overviewError').textContent='讀取失敗：'+err.message
+ }
+};
+$('overviewQuery').oninput=()=>{resultLimit=200;showOverview()};
+$('clearQuery').onclick=()=>{$('overviewQuery').value='';resultLimit=200;showOverview();$('overviewQuery').focus()};
+$('moreResults').onclick=()=>{resultLimit+=200;showOverview()};
 $('download').onclick=()=>{try{let url=URL.createObjectURL(templateWorkbook()),a=el('a');a.href=url;a.download='寫入盤點資料_完成.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}catch(e){$('warnings').textContent=e.message}};
 $('applyCustomer').onclick=()=>{defaultCustomer=$('customerInput').value.trim();for(let g of cards)g.customer=defaultCustomer;render()};
 $('file').onchange=async e=>{let f=e.target.files[0];if(!f)return;try{let next=await readExcel(await f.arrayBuffer());data=next;sourceName=f.name;assignments={};rebuild()}catch(err){$('warnings').textContent='載入失敗：'+err.message}};
