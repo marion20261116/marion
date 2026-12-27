@@ -64,7 +64,7 @@ function renderMapping(){
 }
 function render(){
  let grid=$('grid');grid.replaceChildren();
- for(let i=0;i<84;i++){
+ for(let i=0;i<Math.min(cards.length,84);i++){
   let g=cards[i],card=el('div',undefined,'card'+(g?'':' empty')),label=el('div','第 '+(i+1)+' 格','slot');
   let table=el('table'),body=el('tbody');
   for(let [field,cls,placeholder] of [['location','yellow','盤點存位'],['customer','blue','客戶']]){
@@ -160,24 +160,46 @@ function zip(files){
 
 function templateWorkbook(){
  if(fatal)throw Error('請先修正資料問題');
+ if(!cards.length)throw Error('請先載入出貨資料');
  let files={};for(let [name,b64] of Object.entries(templateFiles))files[name]=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
  let sheetName='xl/worksheets/sheet1.xml',sheet=new TextDecoder().decode(files[sheetName]),updates=new Map();
- for(let i=0;i<84;i++){
+ for(let i=0;i<cards.length;i++){
   let g=cards[i],row=1+Math.floor(i/4)*9,col=[0,6,12,18][i%4],letters='ABCDEFGHIJKLMNOPQRSTUVWXYZ';
   let addr=(x,y)=>letters[col+x]+(row+y);
   updates.set(addr(0,0),g?.location||'');updates.set(addr(0,1),g?.customer||'');updates.set(addr(0,2),g?.shipment||'');
   ['箱號開始','物料','出貨數量','訂單號碼','棧板號碼'].forEach((v,j)=>updates.set(addr(j,3),v));
   for(let j=0;j<4;j++){let r=g?.rows[j];[r?.box,r?.material,r?.qty,r?.order,r?.pallet].forEach((v,k)=>updates.set(addr(k,4+j),v??''))}
  }
+ // Remove unused template cells and merges while keeping occupied slots in place.
+ function slotFor(ref){
+  let m=/^([A-Z]+)(\d+)$/.exec(ref||'');if(!m)return -1;
+  let col=0;for(let ch of m[1])col=col*26+ch.charCodeAt(0)-64;
+  let row=Number(m[2]),offset=(col-1)%6;
+  if(col>23||offset>=5||(row-1)%9>=8)return -1;
+  return Math.floor((row-1)/9)*4+Math.floor((col-1)/6)
+ }
+ let maxRow=Math.floor((cards.length-1)/4)*9+8, maxCol=cards.length>=4?23:(cards.length-1)*6+5;
+ sheet=sheet.replace(/<row\b[^>]*>[\s\S]*?<\/row>/g,whole=>{
+  let row=Number(whole.match(/^<row\b[^>]*\br="(\d+)"/)?.[1]||0);return row>maxRow?'':whole
+ });
  let applied=0;
  sheet=sheet.replace(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g,(whole,attrs)=>{
-  let ref=attrs.match(/\br="([^"]+)"/)?.[1];if(!updates.has(ref))return whole;
+  let ref=attrs.match(/\br="([^"]+)"/)?.[1],slot=slotFor(ref);
+  if(slot>=cards.length)return '';
+  if(!updates.has(ref))return whole;
   applied++;let value=updates.get(ref),clean=attrs.replace(/\s+t="[^"]*"/g,'').trim();
   if(value===''||value==null)return '<c '+clean+'/>';
   if(typeof value==='number'&&Number.isFinite(value))return '<c '+clean+'><v>'+value+'</v></c>';
   return '<c '+clean+' t="inlineStr"><is><t xml:space="preserve">'+esc(value)+'</t></is></c>'
  });
  if(applied!==updates.size)throw Error('範本儲存格數量不符，無法匯出（'+applied+'/'+updates.size+'）');
+ let mergeCount=0;
+ sheet=sheet.replace(/<mergeCell\b[^>]*\/>/g,whole=>{
+  let ref=whole.match(/\bref="([^"]+)"/)?.[1],slot=slotFor(ref?.split(':')[0]);
+  if(slot>=cards.length)return '';mergeCount++;return whole
+ });
+ sheet=sheet.replace(/<mergeCells\b[^>]*>/,'<mergeCells count="'+mergeCount+'">');
+ sheet=sheet.replace(/<dimension\b[^>]*\/>/,'<dimension ref="A1:'+String.fromCharCode(64+maxCol)+maxRow+'"/>');
  files[sheetName]=sheet;return zip(files)
 }
 $('download').onclick=()=>{try{let url=URL.createObjectURL(templateWorkbook()),a=el('a');a.href=url;a.download='寫入盤點資料_完成.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}catch(e){$('warnings').textContent=e.message}};
