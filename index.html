@@ -9,7 +9,7 @@
 <div class="controls"><label>載入出貨 Excel <input id="file" type="file" accept=".xlsx"></label><button id="download" class="primary">下載寫入盤點資料 Excel</button><button id="print">列印預覽</button></div>
 <div class="controls"><label>客戶 <input id="customerInput" type="text" placeholder="輸入客戶資料"></label><button id="applyCustomer" disabled>套用至藍色欄位</button></div>
 <div id="status" class="status"></div><div id="warnings" class="warn" role="alert"></div>
-<p class="status">連號依棧板數平均分配出貨數量。黃色為盤點存位，藍色為客戶，可直接填寫或留白。下載後仍為同一個分頁，共 84 格。</p>
+<p class="status">連號依棧板數平均分配出貨數量。黃色為盤點存位，藍色為客戶，可直接填寫或留白。下載後仍為同一個分頁，盤點格會依資料量自動增減。</p>
 </section>
 <section id="mapping" class="panel" hidden></section>
 <div id="grid" class="grid"></div>
@@ -48,7 +48,7 @@ function rebuild(){
   });
  }
  for(let g of by.values())for(let i=0;i<g.rows.length;i+=4)cards.push({...g,rows:g.rows.slice(i,i+4)});
- if(cards.length>84){fatal=true;issues.push('需要 '+cards.length+' 格，超過範本的 84 格，請分批載入。')}
+ if(Math.floor((cards.length-1)/4)*9+8>1048576){fatal=true;issues.push('資料超過 Excel 工作表列數上限，請分批載入。')}
  issues=[...new Set(issues)];
  renderMapping();render()
 }
@@ -64,7 +64,7 @@ function renderMapping(){
 }
 function render(){
  let grid=$('grid');grid.replaceChildren();
- for(let i=0;i<Math.min(cards.length,84);i++){
+ for(let i=0;i<cards.length;i++){
   let g=cards[i],card=el('div',undefined,'card'+(g?'':' empty')),label=el('div','第 '+(i+1)+' 格','slot');
   let table=el('table'),body=el('tbody');
   for(let [field,cls,placeholder] of [['location','yellow','盤點存位'],['customer','blue','客戶']]){
@@ -81,7 +81,7 @@ function render(){
  }
  let sourceTotal=data.details.reduce((a,d)=>a+Number(d.qty||0),0);
  let expanded=cards.reduce((n,g)=>n+g.rows.reduce((a,r)=>a+r.qty,0),0);
- $('status').textContent=sourceName+'　來源 '+data.details.length+' 筆，使用 '+cards.length+' / 84 格，來源數量 '+sourceTotal+'，拆分後數量 '+Number(expanded.toFixed(8));
+ $('status').textContent=sourceName+'　來源 '+data.details.length+' 筆，使用 '+cards.length+' 格'+(cards.length>84?'（自動補齊 '+(cards.length-84)+' 格）':'')+'，來源數量 '+sourceTotal+'，拆分後數量 '+Number(expanded.toFixed(8));
  $('warnings').textContent=issues.join('\n');$('download').disabled=fatal
  $('applyCustomer').disabled=cards.length===0;
 }
@@ -163,6 +163,25 @@ function templateWorkbook(){
  if(!cards.length)throw Error('請先載入出貨資料');
  let files={};for(let [name,b64] of Object.entries(templateFiles))files[name]=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
  let sheetName='xl/worksheets/sheet1.xml',sheet=new TextDecoder().decode(files[sheetName]),updates=new Map();
+ // Extend the original four-column layout in nine-row blocks.
+ if(cards.length>84){
+  let rows=new Map();
+  for(let m of sheet.matchAll(/<row\b[^>]*>[\s\S]*?<\/row>/g)){
+   let r=Number(m[0].match(/^<row\b[^>]*\br="(\d+)"/)?.[1]);if(r>=1&&r<=9)rows.set(r,m[0]);if(rows.size===9)break
+  }
+  if(rows.size!==9)throw Error('無法延伸盤點範本');
+  let last=Math.floor((cards.length-1)/4)*9+8,extra='';
+  for(let r=189;r<=last;r++){
+   let base=rows.get((r-1)%9+1);
+   extra+=base.replace(/^<row\b([^>]*?)\br="\d+"/,'<row$1r="'+r+'"').replace(/\br="([A-Z]+)\d+"/g,(_,c)=>'r="'+c+r+'"')
+  }
+  sheet=sheet.replace('</sheetData>',extra+'</sheetData>');
+  let merges='';
+  for(let block=21;block<Math.ceil(cards.length/4);block++)
+   for(let r=1+block*9;r<=3+block*9;r++)
+    for(let [a,b] of [['A','E'],['G','K'],['M','Q'],['S','W']])merges+='<mergeCell ref="'+a+r+':'+b+r+'"/>';
+  sheet=sheet.replace('</mergeCells>',merges+'</mergeCells>')
+ }
  for(let i=0;i<cards.length;i++){
   let g=cards[i],row=1+Math.floor(i/4)*9,col=[0,6,12,18][i%4],letters='ABCDEFGHIJKLMNOPQRSTUVWXYZ';
   let addr=(x,y)=>letters[col+x]+(row+y);
