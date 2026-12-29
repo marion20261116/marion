@@ -53,68 +53,37 @@ function zip(files){
 }
 
 function templateWorkbook(){
- if(fatal)throw Error('請先修正資料問題');
- if(!cards.length)throw Error('請先載入出貨資料');
+ if(fatal||!cards.length)throw Error('請先載入並確認盤點資料');
  let files={};for(let [name,b64] of Object.entries(templateFiles))files[name]=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
- let sheetName='xl/worksheets/sheet1.xml',sheet=new TextDecoder().decode(files[sheetName]),updates=new Map();
- // Extend the original four-column layout in nine-row blocks.
- if(cards.length>84){
-  let rows=new Map();
-  for(let m of sheet.matchAll(/<row\b[^>]*>[\s\S]*?<\/row>/g)){
-   let r=Number(m[0].match(/^<row\b[^>]*\br="(\d+)"/)?.[1]);if(r>=1&&r<=9)rows.set(r,m[0]);if(rows.size===9)break
-  }
-  if(rows.size!==9)throw Error('無法延伸盤點範本');
-  let last=Math.floor((cards.length-1)/4)*9+8,extra='';
-  for(let r=189;r<=last;r++){
-   let base=rows.get((r-1)%9+1);
-   extra+=base.replace(/^<row\b([^>]*?)\br="\d+"/,'<row$1r="'+r+'"').replace(/\br="([A-Z]+)\d+"/g,(_,c)=>'r="'+c+r+'"')
-  }
-  sheet=sheet.replace('</sheetData>',extra+'</sheetData>');
-  let merges='';
-  for(let block=21;block<Math.ceil(cards.length/4);block++)
-   for(let r=1+block*9;r<=3+block*9;r++)
-    for(let [a,b] of [['A','E'],['G','K'],['M','Q'],['S','W']])merges+='<mergeCell ref="'+a+r+':'+b+r+'"/>';
-  sheet=sheet.replace('</mergeCells>',merges+'</mergeCells>')
+ let name='xl/worksheets/sheet1.xml',sheet=new TextDecoder().decode(files[name]),rows=new Map(),merges=[];
+ function put(row,col,value,style){
+  if(!rows.has(row))rows.set(row,[]);
+  let ref=String.fromCharCode(64+col)+row,attr=' r="'+ref+'" s="'+style+'"';
+  let cell=value===''||value==null?'<c'+attr+'/>':typeof value==='number'&&Number.isFinite(value)?'<c'+attr+'><v>'+value+'</v></c>':'<c'+attr+' t="inlineStr"><is><t xml:space="preserve">'+esc(value)+'</t></is></c>';
+  rows.get(row).push([col,cell])
  }
- for(let i=0;i<cards.length;i++){
-  let g=cards[i],row=1+Math.floor(i/4)*9,col=[0,6,12,18][i%4],letters='ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-  let addr=(x,y)=>letters[col+x]+(row+y);
-  updates.set(addr(0,0),g?.location||'');updates.set(addr(0,1),g?.customer||'');updates.set(addr(0,2),g?.shipment||'');
-  ['箱號','料號','出貨數量','訂單號碼','棧板號碼'].forEach((v,j)=>updates.set(addr(j,3),v));
-  for(let j=0;j<4;j++){let r=g?.rows[j];[r?.box,r?.material,r?.qty,r?.order,r?.pallet].forEach((v,k)=>updates.set(addr(k,4+j),v??''))}
+ let top=1;
+ for(let i=0;i<cards.length;i+=4){
+  let band=cards.slice(i,i+4),height=Math.max(...band.map(g=>g.rows.length));
+  if(top+height+5>1048576)throw Error('資料超過 Excel 工作表列數上限');
+  band.forEach((g,j)=>{
+   let col=1+j*6;
+   [g.location,g.customer,g.shipment].forEach((v,k)=>{
+    let style=[1,3,4][k];for(let x=0;x<5;x++)put(top+k,col+x,x===0?v:'',style);
+    merges.push(String.fromCharCode(64+col)+(top+k)+':'+String.fromCharCode(68+col)+(top+k))
+   });
+   ['箱號','料號','出貨數量','訂單號碼','棧板號碼'].forEach((v,k)=>put(top+3,col+k,v,5));
+   g.rows.forEach((r,k)=>[r.box,r.material,r.qty,r.order,r.pallet].forEach((v,x)=>put(top+4+k,col+x,v,5)))
+  });
+  top+=height+5
  }
- // Remove unused template cells and merges while keeping occupied slots in place.
- function slotFor(ref){
-  let m=/^([A-Z]+)(\d+)$/.exec(ref||'');if(!m)return -1;
-  let col=0;for(let ch of m[1])col=col*26+ch.charCodeAt(0)-64;
-  let row=Number(m[2]),offset=(col-1)%6;
-  if(col>23||offset>=5||(row-1)%9>=8)return -1;
-  return Math.floor((row-1)/9)*4+Math.floor((col-1)/6)
- }
- let maxRow=Math.floor((cards.length-1)/4)*9+8, maxCol=cards.length>=4?23:(cards.length-1)*6+5;
- sheet=sheet.replace(/<row\b[^>]*>[\s\S]*?<\/row>/g,whole=>{
-  let row=Number(whole.match(/^<row\b[^>]*\br="(\d+)"/)?.[1]||0);return row>maxRow?'':whole
- });
- let applied=0;
- sheet=sheet.replace(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g,(whole,attrs)=>{
-  let ref=attrs.match(/\br="([^"]+)"/)?.[1],slot=slotFor(ref);
-  if(slot>=cards.length)return '';
-  if(!updates.has(ref))return whole;
-  applied++;let value=updates.get(ref),clean=attrs.replace(/\s+t="[^"]*"/g,'').trim();
-  if(value===''||value==null)return '<c '+clean+'/>';
-  if(typeof value==='number'&&Number.isFinite(value))return '<c '+clean+'><v>'+value+'</v></c>';
-  return '<c '+clean+' t="inlineStr"><is><t xml:space="preserve">'+esc(value)+'</t></is></c>'
- });
- if(applied!==updates.size)throw Error('範本儲存格數量不符，無法匯出（'+applied+'/'+updates.size+'）');
- let mergeCount=0;
- sheet=sheet.replace(/<mergeCell\b[^>]*\/>/g,whole=>{
-  let ref=whole.match(/\bref="([^"]+)"/)?.[1],slot=slotFor(ref?.split(':')[0]);
-  if(slot>=cards.length)return '';mergeCount++;return whole
- });
- sheet=sheet.replace(/<mergeCells\b[^>]*>/,'<mergeCells count="'+mergeCount+'">');
- sheet=sheet.replace(/<dimension\b[^>]*\/>/,'<dimension ref="A1:'+String.fromCharCode(64+maxCol)+maxRow+'"/>');
- sheet=appendDetailSummary(sheet,maxRow);files[sheetName]=sheet;return zip(files)
+ let dataXml=[...rows].sort((a,b)=>a[0]-b[0]).map(([n,c])=>'<row r="'+n+'">'+c.sort((a,b)=>a[0]-b[0]).map(x=>x[1]).join('')+'</row>').join('');
+ sheet=sheet.replace(/<sheetData>[\s\S]*?<\/sheetData>/,'<sheetData>'+dataXml+'</sheetData>');
+ sheet=sheet.replace(/<mergeCells\b[^>]*>[\s\S]*?<\/mergeCells>/,'<mergeCells count="'+merges.length+'">'+merges.map(r=>'<mergeCell ref="'+r+'"/>').join('')+'</mergeCells>');
+ sheet=sheet.replace(/<dimension\b[^>]*\/>/,'<dimension ref="A1:W'+(top-1)+'"/>');
+ sheet=appendDetailSummary(sheet,top-1);files[name]=sheet;return zip(files)
 }
+
 // Read the overview workbook locally. Each inventory card has five columns.
 async function readOverview(buffer){
  let read=await unzip(buffer),wbText=await read('xl/workbook.xml'),relText=await read('xl/_rels/workbook.xml.rels');
@@ -141,11 +110,11 @@ async function readOverview(buffer){
   }
   for(let [rn,cells] of rows){
    for(let col of [0,6,12,18]){
-    if(String(cells[col]||'').trim()!=='箱號開始'||!['物料','料號'].includes(String(cells[col+1]||'').trim()))continue;
+    if(!['箱號開始','箱號'].includes(String(cells[col]||'').trim())||!['物料','料號'].includes(String(cells[col+1]||'').trim()))continue;
     let shipment=rows.get(rn-1)?.[col]||sheetName.match(/\((\d{6,})\)/)?.[1]||'';
     let customer=rows.get(rn-2)?.[col]||'',location=rows.get(rn-3)?.[col]||'';
-    for(let r=rn+1;r<=rn+4;r++){
-     let v=rows.get(r)||[],material=String(v[col+1]??'').trim();if(!material)continue;
+    for(let r=rn+1;rows.has(r);r++){
+     let v=rows.get(r)||[],material=String(v[col+1]??'').trim();if(!material||['物料','料號'].includes(material))break;
      records.push({sheet:sheetName,location,customer,shipment,order:v[col+3]??'',material,box:v[col]??'',qty:v[col+2]??'',pallet:v[col+4]??''})
     }
    }
@@ -306,86 +275,99 @@ function boxPart(r,i,n){
 }
 function buildInteractive(){
  issues=[];expandedRows=[];cards=[];fatal=false;
- let normalized=mappedRows();
- for(let [idx,r] of normalized.entries()){
-  let ps;try{ps=pallets(r.pallet)}catch(e){issues.push('第 '+(idx+1)+' 筆 '+e.message);fatal=true;continue}
+ for(let [idx,r] of mappedRows().entries()){
+  let ps;try{ps=String(r.pallet??'').trim()?pallets(r.pallet):['']}catch(e){issues.push('第 '+(idx+1)+' 筆 '+e.message);fatal=true;continue}
   let n=ps.length,q=Number(r.qty),hasBoxes=r.boxes!==''&&r.boxes!=null,bc=Number(r.boxes);
-  if(r.qty===''||!Number.isFinite(q)||q<0){issues.push('第 '+(idx+1)+' 筆出貨數量無效');fatal=true;continue}
-  if(hasBoxes&&(!Number.isFinite(bc)||bc<0)){issues.push('第 '+(idx+1)+' 筆箱數無效');fatal=true;continue}
+  if(!r.material){issues.push('第 '+(idx+1)+' 筆缺少物料');fatal=true;continue}
+  if(r.qty===''||!Number.isFinite(q)||q<0||hasBoxes&&(!Number.isFinite(bc)||bc<0)){
+   issues.push('第 '+(idx+1)+' 筆出貨數量或箱數無效');fatal=true;continue
+  }
   if(q%n!==0||hasBoxes&&bc%n!==0)issues.push('第 '+(idx+1)+' 筆數量無法整除，保留平均值，請確認。');
-  let boxRange=numberRange(r.box)||(r.boxEnd!==''&&r.box!==''?numberRange(r.box+'-'+r.boxEnd):null);
-  if(boxRange&&boxRange.n%n!==0)issues.push('第 '+(idx+1)+' 筆箱號範圍無法平均分配，拆分箱號留白。');
-  ps.forEach((p,i)=>expandedRows.push({...r,pallet:p,box:boxPart(r,i,n),boxes:hasBoxes?bc/n:'',qty:q/n,pieces:r.pieces,sourceIndex:idx}))
+  let range=numberRange(r.box)||(r.boxEnd!==''&&r.box!==''?numberRange(r.box+'-'+r.boxEnd):null);
+  if(range&&range.n%n!==0)issues.push('第 '+(idx+1)+' 筆箱號範圍無法平均分配，拆分箱號留白。');
+  ps.forEach((p,i)=>expandedRows.push({...r,pallet:p,box:boxPart(r,i,n),boxes:hasBoxes?bc/n:'',qty:q/n,sourceIndex:idx}))
  }
+ let compare=(a,b)=>String(a??'').localeCompare(String(b??''),'zh-Hant',{numeric:true,sensitivity:'base'});
+ expandedRows.sort((a,b)=>Number(!a.pallet)-Number(!b.pallet)||compare(a.pallet,b.pallet)||compare(a.material,b.material)||compare(a.shipment,b.shipment));
  let groups=new Map();
  for(let r of expandedRows){
-  let key=norm(r.shipment)+'|'+norm(r.pallet);
-  if(!groups.has(key))groups.set(key,{shipment:r.shipment,pallet:r.pallet,location:'',customer:defaultCustomer,rows:[]});
+  let key=JSON.stringify([norm(r.shipment),r.pallet?'p':'m',norm(r.pallet||r.material)]);
+  if(!groups.has(key))groups.set(key,{shipment:r.shipment,pallet:r.pallet,materialGroup:r.pallet?'':r.material,location:'',customer:defaultCustomer,rows:[]});
   groups.get(key).rows.push({...r})
  }
- for(let g of groups.values())for(let i=0;i<g.rows.length;i+=4)cards.push({...g,rows:g.rows.slice(i,i+4)});
- if(Math.floor((cards.length-1)/4)*9+8>1048576){fatal=true;issues.push('資料超過 Excel 工作表列數上限。')}
- issues=[...new Set(issues)];renderInteractive()
+ cards=[...groups.values()];issues=[...new Set(issues)];renderInteractive()
 }
 function findPalletGroup(p,boxFilter,previous,filterKey){
  let matches=expandedRows.filter(r=>norm(r.pallet)===norm(p));
- if(boxFilter!==undefined&&boxFilter!==''){
+ if(!p&&previous.materialGroup)matches=matches.filter(r=>norm(r.material)===norm(previous.materialGroup));
+ if(boxFilter!==undefined&&boxFilter!=='')
   matches=matches.filter(r=>norm(r[filterKey])===norm(boxFilter)||(filterKey==='boxes'&&numberRange(boxFilter)&&norm(r.box)===norm(boxFilter)));
- }
  if(!matches.length)return null;
  let shipment=matches.find(r=>norm(r.shipment)===norm(previous.shipment))?.shipment??matches[0].shipment;
- return matches.filter(r=>norm(r.shipment)===norm(shipment)).slice(0,4).map(r=>({...r}))
+ return matches.filter(r=>norm(r.shipment)===norm(shipment)).map(r=>({...r}))
 }
 function renderInteractive(){
  let grid=$('grid');grid.replaceChildren();
  cards.forEach((g,i)=>{
-  let card=el('div',undefined,'card'),label=el('div','第 '+(i+1)+' 格','slot'),controls=el('div',undefined,'cardControls');
-  let note=el('div','','warn');
+  let card=el('div',undefined,'card'),label=el('div','第 '+(i+1)+' 格'+(g.pallet?'':' · 物料 '+g.materialGroup),'slot');
+  let controls=el('div',undefined,'cardControls'),note=el('div','','warn');
+  if(!g.pallet){
+   let wrap=el('label','物料'),input=el('input');input.value=g.materialGroup||'';
+   input.onchange=()=>{
+    let next=findPalletGroup('','',{...g,materialGroup:input.value},'');
+    if(!next){note.textContent='找不到此物料。';return}
+    g.materialGroup=input.value;g.rows=next;g.shipment=next[0].shipment;renderInteractive()
+   };wrap.append(input);controls.append(wrap)
+  }
   for(let [key,title] of [['pallet','棧板號碼'],['boxFilter','箱號'],['countFilter','箱數']]){
-   let wrap=el('label',title),input=el('input');input.value=key==='pallet'?g.pallet:key==='boxFilter'?(g.rows[0]?.box??''):(g.rows[0]?.boxes??'');
-   input.placeholder='輸入'+title;
+   let wrap=el('label',title),input=el('input');
+   input.value=key==='pallet'?g.pallet:key==='boxFilter'?(g.rows[0]?.box??''):(g.rows[0]?.boxes??'');
    input.onchange=()=>{
     let p=key==='pallet'?input.value:g.pallet,b=key==='pallet'?'':input.value;
     let result=findPalletGroup(p,b,g,key==='countFilter'?'boxes':'box');
-    if(!result){note.textContent='找不到符合的資料，請確認棧板與箱號／箱數。';return}
-    g.pallet=p;g.rows=result;g.shipment=result[0].shipment;renderInteractive()
+    if(!result){note.textContent='找不到符合的資料，請確認輸入內容。';return}
+    g.pallet=p;g.materialGroup=p?'':result[0].material;g.rows=result;g.shipment=result[0].shipment;renderInteractive()
    };
    wrap.append(input);controls.append(wrap)
   }
-  controls.append(note);
+  let add=el('button','新增明細列');add.onclick=()=>{
+   g.rows.push({pallet:g.pallet,shipment:g.shipment,material:g.materialGroup||'',box:'',boxes:'',qty:'',order:'',po:'',pieces:''});renderInteractive()
+  };controls.append(add,note);
   let table=el('table'),body=el('tbody');
   for(let [key,cls,ph] of [['location','yellow','盤點存位'],['customer','blue','客戶']]){
-   let tr=el('tr'),td=el('td',undefined,cls),input=el('input');td.colSpan=5;
-   input.placeholder=ph;input.value=g[key]||'';input.oninput=()=>g[key]=input.value;
-   td.append(input);tr.append(td);body.append(tr)
+   let tr=el('tr'),td=el('td',undefined,cls),input=el('input');td.colSpan=8;
+   input.placeholder=ph;input.value=g[key]||'';input.oninput=()=>g[key]=input.value;td.append(input);tr.append(td);body.append(tr)
   }
-  let tr=el('tr'),td=el('td',g.shipment||'');td.colSpan=5;tr.append(td);body.append(tr);
-  let head=el('tr');['箱號','料號','出貨數量','訂單號碼','棧板號碼'].forEach(x=>head.append(el('th',x)));body.append(head);
-  let keys=['box','material','qty','order','pallet'];
-  for(let j=0;j<4;j++){
-   let row=g.rows[j],line=el('tr');
-   keys.forEach(k=>{
-    let cell=el('td',row?.[k]??'',k==='pallet'?'pallet':'');
-    if(row){
-     cell.draggable=true;
-     cell.ondragstart=e=>e.dataTransfer.setData('text/plain',JSON.stringify({kind:'cell',i,j,k}));
-     cell.ondragover=e=>e.preventDefault();
-     cell.ondrop=e=>{e.preventDefault();let d;try{d=JSON.parse(e.dataTransfer.getData('text/plain'))}catch{return}
-      if(d.kind!=='cell')return;let from=cards[d.i]?.rows[d.j];if(!from||!keys.includes(d.k))return;
-      let v=from[d.k];from[d.k]=row[k];row[k]=v;renderInteractive()
-     }
-    }line.append(cell)
-   });body.append(line)
-  }
-  table.append(body);
-  let extra=el('div','箱數／支數：'+g.rows.map(r=>(r.boxes||0)+'／'+(r.pieces||0)).join('、'),'cardControls status');
-  card.append(label,controls,table,extra);grid.append(card)
+  let tr=el('tr'),td=el('td',g.shipment||'');td.colSpan=8;tr.append(td);body.append(tr);
+  let head=el('tr');['箱號','料號','出貨數量','訂單號碼','棧板號碼','箱數','支數','操作'].forEach(x=>head.append(el('th',x)));body.append(head);
+  g.rows.forEach((r,j)=>{
+   let line=el('tr');
+   for(let k of ['box','material','qty','order','pallet','boxes','pieces']){
+    let cell=el('td',undefined,k==='pallet'?'pallet':''),input=el('input');input.value=r[k]??'';
+    input.onchange=()=>{r[k]=['qty','boxes','pieces'].includes(k)&&input.value!==''&&Number.isFinite(Number(input.value))?Number(input.value):input.value;renderInteractive()};
+    let handle=el('span','↕','dragHandle');handle.draggable=true;
+    handle.ondragstart=e=>e.dataTransfer.setData('text/plain',JSON.stringify({i,j,k}));
+    cell.ondragover=e=>e.preventDefault();
+    cell.ondrop=e=>{e.preventDefault();let d;try{d=JSON.parse(e.dataTransfer.getData('text/plain'))}catch{return}
+     let from=cards[d.i]?.rows[d.j];if(!from||!['box','material','qty','order','pallet','boxes','pieces'].includes(d.k))return;
+     if(d.k!==k){note.textContent='請拖移至相同欄位。';return}
+     let v=from[k];from[k]=r[k];r[k]=v;renderInteractive()
+    };
+    cell.append(handle,input);line.append(cell)
+   }
+   let action=el('td'),remove=el('button','刪除');remove.onclick=()=>{
+    g.rows.splice(j,1);if(!g.rows.length)cards.splice(i,1);renderInteractive()
+   };action.append(remove);line.append(action);body.append(line)
+  });
+  table.append(body);card.append(label,controls,table);grid.append(card)
  });
- let total=sourceRows.length,qty=cards.reduce((a,g)=>a+g.rows.reduce((s,r)=>s+Number(r.qty||0),0),0),sourceQty=mappedRows().reduce((a,r)=>a+Number(r.qty||0),0);
- $('status').textContent=sourceName+'　來源 '+total+' 筆，使用 '+cards.length+' 格，預覽數量 '+Number(qty.toFixed(8))+'，來源數量 '+Number(sourceQty.toFixed(8));
- $('warnings').textContent=issues.join('\n')+(qty!==sourceQty?'\n預覽數量與來源不同，請確認調整內容。':'');
+ let qty=cards.reduce((a,g)=>a+g.rows.reduce((s,r)=>s+(Number(r.qty)||0),0),0);
+ let sourceQty=mappedRows().reduce((a,r)=>a+(Number(r.qty)||0),0);
+ $('status').textContent=sourceName+'　來源 '+sourceRows.length+' 筆，使用 '+cards.length+' 格，預覽數量 '+qty+'，來源數量 '+sourceQty;
+ $('warnings').textContent=issues.join('\n')+(Math.abs(qty-sourceQty)>0.000001?'\n預覽數量與來源不同，請確認調整內容。':'');
  $('download').disabled=fatal||!cards.length;$('applyCustomer').disabled=!cards.length
 }
+
 $('file').onchange=async e=>{
  let f=e.target.files[0];if(!f)return;
  try{

@@ -16,3 +16,12 @@
 .cardControls input{width:90px;min-width:0;padding:4px;border:1px solid #aab8c3;border-radius:3px}
 .cardControls .warn{width:100%}
 @media print{.cardControls{display:none!important}}
+.grid{grid-template-columns:repeat(2,minmax(560px,1fr))}
+.card table{table-layout:auto;font-size:12px}
+.card input{min-width:42px}
+.card td input{width:100%;border-bottom:1px solid #e1e6eb}
+.dragHandle{cursor:grab;color:#687b8b;font-size:11px}
+.card button{padding:4px 7px;font-size:12px}
+@media(max-width:1250px){.grid{grid-template-columns:minmax(560px,1fr)}}
+@media(max-width:570px){.grid{grid-template-columns:minmax(560px,1fr)}}
+@media print{.grid{grid-template-columns:1fr}.dragHandle,.card button,.card th:last-child,.card td:last-child{display:none!important}}
