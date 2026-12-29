@@ -330,7 +330,7 @@ function buildInteractive(){
 function findPalletGroup(p,boxFilter,previous,filterKey){
  let matches=expandedRows.filter(r=>norm(r.pallet)===norm(p));
  if(boxFilter!==undefined&&boxFilter!==''){
-  matches=matches.filter(r=>norm(r[filterKey])===norm(boxFilter));
+  matches=matches.filter(r=>norm(r[filterKey])===norm(boxFilter)||(filterKey==='boxes'&&numberRange(boxFilter)&&norm(r.box)===norm(boxFilter)));
  }
  if(!matches.length)return null;
  let shipment=matches.find(r=>norm(r.shipment)===norm(previous.shipment))?.shipment??matches[0].shipment;
