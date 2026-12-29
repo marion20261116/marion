@@ -365,17 +365,47 @@ function applyDirect(g,j,k,value){
 }
 let draggedCard=null;
 function updateSortButton(){
- let ready=cards.length>0&&cards.every(g=>String(g.location??'').trim()!=='');
+ let ready=cards.some(g=>String(g.location??'').trim()!=='');
  $('sortCards').disabled=!ready;
- $('sortStatus').textContent=ready?'可依盤點存位由小至大排序。':'請先填寫所有黃色盤點存位。'
+ $('mergeCards').disabled=!ready;
+ $('sortStatus').textContent=ready?'已填存位可排序，未填卡片放最後。':'請先填寫盤點存位。'
 }
 function compareLocations(a,b){
  return String(a??'').trim().normalize('NFKC').localeCompare(String(b??'').trim().normalize('NFKC'),'en',{numeric:true,sensitivity:'base'})
 }
 function sortCardsByLocation(){
- if(!cards.length||cards.some(g=>!String(g.location??'').trim()))return false;
- cards=cards.map((g,i)=>({g,i})).sort((a,b)=>compareLocations(a.g.location,b.g.location)||a.i-b.i).map(x=>x.g);
+ if(!cards.some(g=>String(g.location??'').trim()))return false;
+ let filled=g=>Boolean(String(g.location??'').trim());
+ cards=cards.map((g,i)=>({g,i})).sort((a,b)=>Number(!filled(a.g))-Number(!filled(b.g))||
+  (filled(a.g)?compareLocations(a.g.location,b.g.location):0)||a.i-b.i).map(x=>x.g);
  renderInteractive();return true
+}
+function mergeCardsByLocation(){
+ if(!cards.some(g=>String(g.location??'').trim()))return false;
+ let groups=new Map(),result=[];
+ for(let g of cards){
+  let key=norm(g.location);
+  if(!key){result.push(g);continue}
+  if(!groups.has(key)){
+   let merged={...g,rows:[],columns:cardColumns(g).slice(),_shipments:new Set(),_customers:new Set()};
+   groups.set(key,merged);result.push(merged)
+  }
+  let target=groups.get(key);
+  for(let col of cardColumns(g))if(!target.columns.includes(col))target.columns.push(col);
+  for(let r of g.rows){
+   let shipment=r.inventoryShipment??g.shipment??'',customer=r.inventoryCustomer??g.customer??'';
+   target._shipments.add(String(shipment));target._customers.add(String(customer));
+   target.rows.push({...r,inventoryShipment:shipment,inventoryCustomer:customer})
+  }
+ }
+ for(let g of groups.values()){
+  g.mixedShipment=g._shipments.size>1;g.mixedCustomer=g._customers.size>1;
+  if(g.mixedShipment)g.shipment='多筆出貨單號';else if(g._shipments.size)g.shipment=[...g._shipments][0];
+  if(g.mixedCustomer)g.customer='多位客戶';else if(g._customers.size)g.customer=[...g._customers][0];
+  delete g._shipments;delete g._customers
+ }
+ let before=cards.length;cards=result;sortCardsByLocation();
+ $('sortStatus').textContent='合併完成，共減少 '+(before-cards.length)+' 格，保留所有明細。';return true
 }
 function moveCard(from,to){
  if(from===to||from<0||to<0||from>=cards.length||to>=cards.length)return false;
@@ -395,6 +425,7 @@ function renderInteractive(){
   for(let [key,cls,ph] of [['location','yellow','盤點存位'],['customer','blue','客戶'],['shipment','','出貨單號']]){
    let tr=el('tr'),td=el('td',undefined,cls),input=el('input');td.colSpan=cols.length;
    input.placeholder=ph;input.value=g[key]??'';
+   if(key==='shipment'&&g.mixedShipment||key==='customer'&&g.mixedCustomer)input.readOnly=true;
    if(key==='shipment')input.onchange=()=>{
     let hits=expandedRows.filter(r=>norm(r.shipment)===norm(input.value));
     if(hits.length){
@@ -404,7 +435,8 @@ function renderInteractive(){
      renderInteractive()
     }else g.shipment=input.value
    };
-   else input.oninput=()=>{g[key]=input.value;if(key==='location')updateSortButton()};
+   else input.oninput=()=>{g[key]=input.value;if(key==='location')updateSortButton();
+    if(key==='customer')for(let r of g.rows)if(r.inventoryCustomer!==undefined)r.inventoryCustomer=input.value};
    td.append(input);tr.append(td);body.append(tr)
   }
   let head=el('tr');cols.forEach(k=>head.append(el('th',cardFieldLabel(k))));body.append(head);
@@ -458,11 +490,12 @@ $('file').onchange=async e=>{
 };
 $('showBoxRanges').onchange=()=>{$('grid').classList.toggle('showBoxRanges',$('showBoxRanges').checked)};
 $('sortCards').onclick=()=>sortCardsByLocation();
-$('applyCustomer').onclick=()=>{defaultCustomer=$('customerInput').value.trim();for(let g of cards)g.customer=defaultCustomer;renderInteractive()};
+$('mergeCards').onclick=()=>mergeCardsByLocation();
+$('applyCustomer').onclick=()=>{defaultCustomer=$('customerInput').value.trim();for(let g of cards){g.customer=defaultCustomer;g.mixedCustomer=false;for(let r of g.rows)if(r.inventoryCustomer!==undefined)r.inventoryCustomer=defaultCustomer}renderInteractive()};
 function appendDetailSummary(sheet,maxRow){
  let lines=[['盤點存位','客戶','出貨單號','客戶採購單號','訂單號碼','棧板號碼','料號','箱號','箱數','出貨數量','支數']];
  for(let g of cards)for(let r of g.rows)
-  lines.push([g.location,g.customer,g.shipment,r.po,r.order,r.pallet,r.material,r.box,r.boxes,r.qty,r.pieces]);
+  lines.push([g.location,r.inventoryCustomer??g.customer,r.inventoryShipment??g.shipment,r.po,r.order,r.pallet,r.material,r.box,r.boxes,r.qty,r.pieces]);
  if(maxRow+2+lines.length>1048576)throw Error('完整明細超過 Excel 工作表列數上限');
  let extra='',rn=maxRow+2;
  for(let line of lines){
