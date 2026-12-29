@@ -231,6 +231,43 @@ function numberRange(v){
  if(!Number.isSafeInteger(a)||!Number.isSafeInteger(b)||b<a||b-a>100000)return null;
  return {a,b,n:b-a+1,pad:m[1].startsWith('0')?m[1].length:0}
 }
+function boxRangeInfo(v){
+ let s=String(v??'').normalize('NFKC').trim(),range=numberRange(s);
+ if(range)return range;
+ if(/^\d+$/.test(s)&&Number.isSafeInteger(Number(s)))return {a:Number(s),b:Number(s),n:1,pad:s.startsWith('0')?s.length:0};
+ return null
+}
+function boxUnit(r){
+ if(r.qty===''||r.qty==null)return null;
+ let range=boxRangeInfo(r.box),qty=Number(r.qty),boxes=Number(r.boxes);
+ let count=range&&range.n>1?range.n:boxes>0?boxes:range?.n||0;
+ return count>0&&Number.isFinite(qty)&&qty>=0?qty/count:null
+}
+function changeBoxRange(g,j,value){
+ let r=g.rows[j],next=boxRangeInfo(value);
+ if(!next){
+  if(!String(value).trim()){r.box='';r.boxes='';return true}
+  issues.push('箱號格式無法辨識，請輸入單一箱號或如 181-186 的區間。');return true
+ }
+ // Prefer the source line containing the new interval and the current pallet/material.
+ let candidates=expandedRows.filter(x=>{
+  let b=boxRangeInfo(x.box);
+  return b&&b.a<=next.a&&b.b>=next.b&&norm(x.material)===norm(r.material)&&
+   norm(x.pallet)===norm(r.pallet)&&norm(x.shipment)===norm(g.shipment)
+ });
+ let source=candidates.find(x=>x.sourceIndex===r.sourceIndex)||candidates[0]||
+  expandedRows.find(x=>x.sourceIndex===r.sourceIndex&&norm(x.pallet)===norm(r.pallet))||r;
+ let unit=boxUnit(source);
+ r.box=String(value).trim();r.boxes=next.n;
+ if(unit!==null)r.qty=Number((unit*next.n).toFixed(10));
+ else issues.push('缺少每箱出貨數量，請確認此筆出貨數量。');
+ return true
+}
+function boxRangeText(value){
+ let b=boxRangeInfo(value);if(!b||b.n<=1)return '';
+ let list=Array.from({length:Math.min(b.n,200)},(_,i)=>String(b.a+i).padStart(b.pad,'0'));
+ return b.n+' 箱　'+list.join('、')+(b.n>200?'…':'')
+}
 function boxPart(r,i,n){
  let start=String(r.box??'').trim(),end=String(r.boxEnd??'').trim();
  let range=numberRange(start)||(start&&end?numberRange(start+'-'+end):null);
@@ -279,6 +316,7 @@ function matchDirect(g,j,k,value){
 }
 function applyDirect(g,j,k,value){
  let r=g.rows[j];if(!r)return false;
+ if(k==='box')return changeBoxRange(g,j,value);
  let hit=matchDirect(g,j,k,value);
  if(k==='pallet'&&hit){
   let group=expandedRows.filter(x=>norm(x.pallet)===norm(hit.pallet)&&norm(x.shipment)===norm(hit.shipment));
@@ -315,7 +353,11 @@ function renderInteractive(){
     let cell=el('td',undefined,k==='pallet'?'pallet':''),input=el('input');input.value=r[k]??'';
     input.setAttribute('aria-label',cardFieldLabel(k)+' 第 '+(j+1)+' 列');
     input.onchange=()=>{if(applyDirect(g,j,k,input.value))renderInteractive()};
-    cell.append(input);line.append(cell)
+    cell.append(input);
+    if(k==='box'){
+     let text=boxRangeText(r.box);if(text)cell.append(el('small',text,'boxRangeList'))
+    }
+    line.append(cell)
    }body.append(line)
   });
   table.append(body);
