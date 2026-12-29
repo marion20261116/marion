@@ -1,0 +1,18 @@
+
+*{box-sizing:border-box}body{margin:0;background:#f1f4f7;color:#182633;font-family:"Microsoft JhengHei",Arial,sans-serif}main{padding:20px;max-width:1600px;margin:auto}h1{font-size:24px;margin:0 0 12px}.panel{background:white;padding:16px;border:1px solid #ccd6df;border-radius:8px;margin-bottom:14px}.controls{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:8px 0}button,select,input{font:inherit}button,select{padding:8px 12px;border:1px solid #aab8c3;border-radius:5px;background:white}button{cursor:pointer}.primary{background:#23465c;color:white}.status{font-size:14px;color:#42566a}.warn{color:#a22b20;white-space:pre-wrap;font-size:14px}.grid{display:grid;grid-template-columns:repeat(4,minmax(255px,1fr));gap:10px;overflow:auto}.card{background:white;border:1px solid #333;min-width:0}.card table{border-collapse:collapse;width:100%;table-layout:fixed;text-align:center;font-size:13px;color:#111}.card td,.card th{border:1px solid #555;height:34px;padding:3px 2px;overflow-wrap:anywhere;font-weight:normal}.card .yellow{background:#ffff00}.card .blue{background:#ccecff}.card .pallet{background:#fbe2d5}.card input{width:100%;border:0;background:transparent;text-align:center;outline:none;color:#111}.card .slot{font-size:11px;color:#566778;padding:3px 6px}.card.empty{opacity:.75}.maprow{display:flex;gap:10px;align-items:center;margin:6px 0}
+@media(max-width:1100px){.grid{grid-template-columns:repeat(2,minmax(255px,1fr))}}@media(max-width:570px){.grid{grid-template-columns:1fr}}
+@media print{body,main{background:white;margin:0;padding:0}.panel,h1,.slot{display:none!important}.grid{grid-template-columns:repeat(4,1fr);gap:4px;overflow:visible}.card{break-inside:avoid}.card *{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
+.overviewTable{overflow:auto;max-height:480px;margin-top:10px}.overviewTable table{border-collapse:collapse;width:100%;font-size:14px;background:white}.overviewTable th,.overviewTable td{padding:8px;border:1px solid #d5dde4;text-align:left;white-space:nowrap}.overviewTable th{background:#e3edf4;position:sticky;top:0}.panel h2{font-size:19px;margin:0 0 10px}#overviewQuery{min-width:240px;padding:8px} [hidden]{display:none!important}
+.chips,.fieldMapping,.cardControls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.chip{padding:6px 10px;background:#e2edf5;border:1px solid #9bb3c5;border-radius:5px;cursor:grab}
+.fieldMapping{margin:12px 0;align-items:stretch}
+.fieldTarget,.cardControls label{display:flex;flex-direction:column;gap:3px;font-size:13px}
+.fieldTarget{padding:7px;border:1px dashed #8299ac;border-radius:5px}
+.fieldTarget select{max-width:145px}
+#sourcePreview{border-collapse:collapse;width:100%}
+#sourcePreview td,#sourcePreview th{padding:7px;border:1px solid #d5dde4;text-align:left;white-space:nowrap}
+#sourcePreview th,.card td[draggable]{cursor:grab}
+.cardControls{padding:6px;background:#f4f7fa}
+.cardControls input{width:90px;min-width:0;padding:4px;border:1px solid #aab8c3;border-radius:3px}
+.cardControls .warn{width:100%}
+@media print{.cardControls{display:none!important}}
