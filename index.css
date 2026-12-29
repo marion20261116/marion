@@ -37,3 +37,6 @@
 @media(max-width:570px){.grid{grid-template-columns:1fr}}
 @media print{.grid{grid-template-columns:repeat(4,1fr)}.card th:last-child,.card td:last-child{display:table-cell!important}}
 .boxRangeList{display:block;font-size:10px;line-height:1.3;color:#42566a;overflow-wrap:anywhere}
+.boxRangeList{display:none}
+.showBoxRanges .boxRangeList{display:block}
+@media print{.boxRangeList{display:none!important}}

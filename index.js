@@ -268,6 +268,39 @@ function boxRangeText(value){
  let list=Array.from({length:Math.min(b.n,200)},(_,i)=>String(b.a+i).padStart(b.pad,'0'));
  return b.n+' 箱　'+list.join('、')+(b.n>200?'…':'')
 }
+function matchBox(g,j,value){
+ let b=boxRangeInfo(value);if(!b)return null;
+ let current=g.rows[j]||{},score=x=>Number(norm(x.shipment)===norm(g.shipment))*4+
+  Number(norm(x.pallet)===norm(current.pallet||g.pallet))*2+Number(norm(x.material)===norm(current.material));
+ return expandedRows.filter(x=>{let r=boxRangeInfo(x.box);return r&&r.a<=b.a&&r.b>=b.b})
+  .sort((a,b)=>score(b)-score(a))[0]||null
+}
+function bindCardInput(input,g,j,k,i){
+ input.setAttribute('data-card',String(i));input.setAttribute('data-row',String(j));input.setAttribute('data-field',k);
+ let timer;
+ function commit(restoreFocus){
+  clearTimeout(timer);
+  let value=input.value,focused=restoreFocus&&document.activeElement===input;
+  let start=input.selectionStart,end=input.selectionEnd;
+  if(applyDirect(g,j,k,value)){
+   renderInteractive();
+   if(focused){
+    let next=$('grid').querySelector('input[data-card="'+i+'"][data-row="'+j+'"][data-field="'+k+'"]');
+    if(next){next.focus();if(start!=null&&end!=null)next.setSelectionRange(start,end)}
+   }
+  }
+ }
+ input.oninput=()=>{
+  clearTimeout(timer);
+  if(!['box','material','pallet'].includes(k)||!input.value.trim())return;
+  timer=setTimeout(()=>{
+   let hit=k==='box'?matchBox(g,j,input.value):matchDirect(g,j,k,input.value);
+   if(hit)commit(true)
+  },600)
+ };
+ input.onchange=()=>commit(false);
+ input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();commit(false)}};
+}
 function boxPart(r,i,n){
  let start=String(r.box??'').trim(),end=String(r.boxEnd??'').trim();
  let range=numberRange(start)||(start&&end?numberRange(start+'-'+end):null);
@@ -316,7 +349,11 @@ function matchDirect(g,j,k,value){
 }
 function applyDirect(g,j,k,value){
  let r=g.rows[j];if(!r)return false;
- if(k==='box')return changeBoxRange(g,j,value);
+ if(k==='box'){
+  let hit=matchBox(g,j,value);
+  if(hit){g.rows[j]={...hit};g.shipment=hit.shipment}
+  return changeBoxRange(g,j,value)
+ }
  let hit=matchDirect(g,j,k,value);
  if(k==='pallet'&&hit){
   let group=expandedRows.filter(x=>norm(x.pallet)===norm(hit.pallet)&&norm(x.shipment)===norm(hit.shipment));
@@ -352,7 +389,7 @@ function renderInteractive(){
    for(let k of cols){
     let cell=el('td',undefined,k==='pallet'?'pallet':''),input=el('input');input.value=r[k]??'';
     input.setAttribute('aria-label',cardFieldLabel(k)+' 第 '+(j+1)+' 列');
-    input.onchange=()=>{if(applyDirect(g,j,k,input.value))renderInteractive()};
+    bindCardInput(input,g,j,k,i);
     cell.append(input);
     if(k==='box'){
      let text=boxRangeText(r.box);if(text)cell.append(el('small',text,'boxRangeList'))
@@ -394,6 +431,7 @@ $('file').onchange=async e=>{
   sourceName=f.name;buildInteractive()
  }catch(err){$('warnings').textContent='載入失敗：'+err.message}
 };
+$('showBoxRanges').onchange=()=>{$('grid').classList.toggle('showBoxRanges',$('showBoxRanges').checked)};
 $('applyCustomer').onclick=()=>{defaultCustomer=$('customerInput').value.trim();for(let g of cards)g.customer=defaultCustomer;renderInteractive()};
 function appendDetailSummary(sheet,maxRow){
  let lines=[['盤點存位','客戶','出貨單號','客戶採購單號','訂單號碼','棧板號碼','料號','箱號','箱數','出貨數量','支數']];
