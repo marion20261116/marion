@@ -25,3 +25,14 @@
 @media(max-width:1250px){.grid{grid-template-columns:minmax(560px,1fr)}}
 @media(max-width:570px){.grid{grid-template-columns:minmax(560px,1fr)}}
 @media print{.grid{grid-template-columns:1fr}.dragHandle,.card button,.card th:last-child,.card td:last-child{display:none!important}}
+.grid{grid-template-columns:repeat(4,minmax(255px,1fr))}
+.card table{table-layout:fixed;font-size:13px}
+.card td input{border:0;min-width:0}
+.card .cardControls input{width:auto;min-width:0}
+.cardControls details{font-size:12px}
+.cardControls details label{display:flex;flex-direction:row;align-items:center;gap:4px}
+.cardControls details input{width:auto}
+.selectedRow td{background:#e2edf5}
+@media(max-width:1100px){.grid{grid-template-columns:repeat(2,minmax(255px,1fr))}}
+@media(max-width:570px){.grid{grid-template-columns:1fr}}
+@media print{.grid{grid-template-columns:repeat(4,1fr)}.card th:last-child,.card td:last-child{display:table-cell!important}}

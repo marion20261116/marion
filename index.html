@@ -5,14 +5,7 @@
 <div class="controls"><label>載入出貨 Excel <input id="file" type="file" accept=".xlsx"></label><button id="download" class="primary">下載寫入盤點資料 Excel</button><button id="print">列印預覽</button></div>
 <div class="controls"><label>客戶 <input id="customerInput" type="text" placeholder="輸入客戶資料"></label><button id="applyCustomer" disabled>套用至藍色欄位</button></div>
 <div id="status" class="status"></div><div id="warnings" class="warn" role="alert"></div>
-<p class="status">載入後可拖移欄位對照，或在預覽輸入棧板號碼與箱號查找資料。黃色為盤點存位，可直接填寫。</p>
-</section>
-<section id="fieldPanel" class="panel" hidden>
-<h2>欄位對照與預覽</h2>
-<p class="status">將來源欄位拖到對應欄位，或使用下拉選單。預覽欄名也可拖移調整顯示順序。</p>
-<div id="fieldChips" class="chips"></div>
-<div id="fieldMapping" class="fieldMapping"></div>
-<div class="overviewTable"><table id="sourcePreview"><thead></thead><tbody></tbody></table></div>
+<p class="status">載入後直接在盤點格輸入棧板號碼、箱號、料號或出貨單號，即可帶入對應資料。黃色為盤點存位。</p>
 </section>
 <section class="panel" id="overviewPanel">
 <h2>盤點總覽搜尋</h2>
