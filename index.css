@@ -40,3 +40,7 @@
 .boxRangeList{display:none}
 .showBoxRanges .boxRangeList{display:block}
 @media print{.boxRangeList{display:none!important}}
+.cardHandle{cursor:grab;user-select:none;background:#e8eff5;border-bottom:1px solid #b9c8d4;padding:5px 8px}
+.draggingCard{opacity:.55}
+.dropCard{outline:3px solid #397da7;outline-offset:-3px}
+@media print{.cardHandle{display:none!important}}

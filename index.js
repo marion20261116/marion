@@ -363,10 +363,34 @@ function applyDirect(g,j,k,value){
  r[k]=['qty','boxes','pieces'].includes(k)&&value!==''&&Number.isFinite(Number(value))?Number(value):value;
  return false
 }
+let draggedCard=null;
+function updateSortButton(){
+ let ready=cards.length>0&&cards.every(g=>String(g.location??'').trim()!=='');
+ $('sortCards').disabled=!ready;
+ $('sortStatus').textContent=ready?'可依盤點存位由小至大排序。':'請先填寫所有黃色盤點存位。'
+}
+function compareLocations(a,b){
+ return String(a??'').trim().normalize('NFKC').localeCompare(String(b??'').trim().normalize('NFKC'),'en',{numeric:true,sensitivity:'base'})
+}
+function sortCardsByLocation(){
+ if(!cards.length||cards.some(g=>!String(g.location??'').trim()))return false;
+ cards=cards.map((g,i)=>({g,i})).sort((a,b)=>compareLocations(a.g.location,b.g.location)||a.i-b.i).map(x=>x.g);
+ renderInteractive();return true
+}
+function moveCard(from,to){
+ if(from===to||from<0||to<0||from>=cards.length||to>=cards.length)return false;
+ let [card]=cards.splice(from,1);cards.splice(to,0,card);renderInteractive();return true
+}
 function renderInteractive(){
  let grid=$('grid');grid.replaceChildren();
  cards.forEach((g,i)=>{
-  let card=el('div',undefined,'card'),label=el('div','第 '+(i+1)+' 格','slot');
+  let card=el('div',undefined,'card'),label=el('div','⠿  第 '+(i+1)+' 格','slot cardHandle');
+  label.draggable=true;label.title='拖曳以移動整格';
+  label.ondragstart=e=>{draggedCard=i;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain','inventory-card:'+i);card.classList.add('draggingCard')};
+  label.ondragend=()=>{draggedCard=null;card.classList.remove('draggingCard');for(let x of grid.children)x.classList.remove('dropCard')};
+  card.ondragover=e=>{if(draggedCard===null||draggedCard===i)return;e.preventDefault();e.dataTransfer.dropEffect='move';card.classList.add('dropCard')};
+  card.ondragleave=e=>{if(!card.contains(e.relatedTarget))card.classList.remove('dropCard')};
+  card.ondrop=e=>{if(draggedCard===null)return;e.preventDefault();let from=draggedCard;draggedCard=null;moveCard(from,i)};
   let cols=cardColumns(g),table=el('table'),body=el('tbody'),selected=-1;
   for(let [key,cls,ph] of [['location','yellow','盤點存位'],['customer','blue','客戶'],['shipment','','出貨單號']]){
    let tr=el('tr'),td=el('td',undefined,cls),input=el('input');td.colSpan=cols.length;
@@ -380,7 +404,7 @@ function renderInteractive(){
      renderInteractive()
     }else g.shipment=input.value
    };
-   else input.oninput=()=>g[key]=input.value;
+   else input.oninput=()=>{g[key]=input.value;if(key==='location')updateSortButton()};
    td.append(input);tr.append(td);body.append(tr)
   }
   let head=el('tr');cols.forEach(k=>head.append(el('th',cardFieldLabel(k))));body.append(head);
@@ -422,6 +446,7 @@ function renderInteractive(){
  $('status').textContent=sourceName+'　來源 '+sourceRows.length+' 筆，使用 '+cards.length+' 格，盤點數量 '+qty+'，來源數量 '+sourceQty;
  $('warnings').textContent=issues.join('\n')+(Math.abs(qty-sourceQty)>0.000001?'\n盤點數量與來源不同，請確認調整內容。':'');
  $('download').disabled=fatal||!cards.length;$('applyCustomer').disabled=!cards.length
+ updateSortButton()
 }
 
 $('file').onchange=async e=>{
@@ -432,6 +457,7 @@ $('file').onchange=async e=>{
  }catch(err){$('warnings').textContent='載入失敗：'+err.message}
 };
 $('showBoxRanges').onchange=()=>{$('grid').classList.toggle('showBoxRanges',$('showBoxRanges').checked)};
+$('sortCards').onclick=()=>sortCardsByLocation();
 $('applyCustomer').onclick=()=>{defaultCustomer=$('customerInput').value.trim();for(let g of cards)g.customer=defaultCustomer;renderInteractive()};
 function appendDetailSummary(sheet,maxRow){
  let lines=[['盤點存位','客戶','出貨單號','客戶採購單號','訂單號碼','棧板號碼','料號','箱號','箱數','出貨數量','支數']];

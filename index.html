@@ -4,9 +4,9 @@
 <section class="panel">
 <div class="controls"><label>載入出貨 Excel <input id="file" type="file" accept=".xlsx"></label><button id="download" class="primary">下載寫入盤點資料 Excel</button><button id="print">列印預覽</button></div>
 <div class="controls"><label>客戶 <input id="customerInput" type="text" placeholder="輸入客戶資料"></label><button id="applyCustomer" disabled>套用至藍色欄位</button></div>
-<div class="controls"><label><input id="showBoxRanges" type="checkbox"> 顯示展開箱號清單</label></div>
+<div class="controls"><label><input id="showBoxRanges" type="checkbox"> 顯示展開箱號清單</label><button id="sortCards" disabled>重新排序</button><span class="status" id="sortStatus">請先填寫所有黃色盤點存位。</span></div>
 <div id="status" class="status"></div><div id="warnings" class="warn" role="alert"></div>
-<p class="status">載入後直接在盤點格輸入棧板號碼、箱號、料號或出貨單號，即可帶入對應資料。黃色為盤點存位。</p>
+<p class="status">黃色為盤點存位。拖曳每格上方的把手可移動整格，填完後可按重新排序。明細會隨整格移動。</p>
 </section>
 <section class="panel" id="overviewPanel">
 <h2>盤點總覽搜尋</h2>
