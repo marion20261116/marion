@@ -283,9 +283,10 @@ function bindCardInput(input,g,j,k,i){
   let value=input.value,focused=restoreFocus&&document.activeElement===input;
   let start=input.selectionStart,end=input.selectionEnd;
   if(applyDirect(g,j,k,value)){
+   let row=g._focusRow??j;delete g._focusRow;
    renderInteractive();
    if(focused){
-    let next=$('grid').querySelector('input[data-card="'+i+'"][data-row="'+j+'"][data-field="'+k+'"]');
+   let next=$('grid').querySelector('input[data-card="'+i+'"][data-row="'+row+'"][data-field="'+k+'"]');
     if(next){next.focus();if(start!=null&&end!=null)next.setSelectionRange(start,end)}
    }
   }
@@ -356,8 +357,18 @@ function applyDirect(g,j,k,value){
  }
  let hit=matchDirect(g,j,k,value);
  if(k==='pallet'&&hit){
+  if(norm(r.pallet)===norm(hit.pallet)){return true}
   let group=expandedRows.filter(x=>norm(x.pallet)===norm(hit.pallet)&&norm(x.shipment)===norm(hit.shipment));
-  g.pallet=hit.pallet;g.materialGroup='';g.shipment=hit.shipment;g.rows=group.map(x=>({...x}));return true
+  let blank=!['pallet','material','box','order','qty'].some(key=>String(r[key]??'').trim()!=='');
+  let insert=blank?j:j+1;
+  let additions=group.filter(x=>!g.rows.some(y=>y!==r&&y.sourceIndex!==undefined&&y.sourceIndex===x.sourceIndex&&norm(y.pallet)===norm(x.pallet)));
+  if(!additions.length)return true;
+  if(norm(hit.shipment)!==norm(g.shipment)){
+   for(let row of g.rows){row.inventoryShipment??=g.shipment;row.inventoryCustomer??=g.customer}
+   g.mixedShipment=true;g.shipment='多筆出貨單號';
+  }
+  let newRows=additions.map(x=>({...x,inventoryShipment:x.shipment,inventoryCustomer:g.customer}));
+  g.rows.splice(insert,blank?1:0,...newRows);g._focusRow=insert;return true
  }
  if(hit&&['box','material','order','po'].includes(k)){g.rows[j]={...hit};g.shipment=hit.shipment;return true}
  r[k]=['qty','boxes','pieces'].includes(k)&&value!==''&&Number.isFinite(Number(value))?Number(value):value;
@@ -456,7 +467,7 @@ function renderInteractive(){
   table.append(body);
   let tools=el('div',undefined,'cardControls');
   let add=el('button','新增明細');add.onclick=()=>{
-   g.rows.push({pallet:g.pallet,shipment:g.shipment,material:g.materialGroup||'',box:'',qty:'',order:'',po:'',boxes:'',pieces:''});renderInteractive()
+   g.rows.push({pallet:'',shipment:g.shipment,material:'',box:'',qty:'',order:'',po:'',boxes:'',pieces:''});renderInteractive()
   };
   let remove=el('button','刪除明細');remove.onclick=()=>{
    if(!g.rows.length)return;
