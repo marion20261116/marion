@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>盤點總覽搜尋</title><link rel="stylesheet" href="index.css"></head>
+<body><main><h1>盤點總覽搜尋</h1>
+<section class="panel">
+<div class="controls"><a class="navButton" href="index.html">返回盤點工具</a></div>
+<div class="controls"><label>載入盤點總覽 Excel <input id="overviewFile" type="file" accept=".xlsx"></label></div>
+<div class="controls"><label>搜尋 <input id="overviewQuery" type="text" placeholder="出貨單號、訂單號碼或料號" disabled></label><button id="clearQuery" disabled>清除搜尋</button></div>
+<div id="overviewStatus" class="status" role="status">請先載入寫入盤點資料總覽檔。</div>
+<div id="overviewError" class="warn" role="alert"></div>
+<div class="overviewTable"><table id="resultTable" hidden><thead><tr><th>工作表</th><th>盤點存位</th><th>客戶</th><th>出貨單號</th><th>訂單號碼</th><th>料號</th><th>箱號</th><th>出貨數量</th><th>棧板號碼</th></tr></thead><tbody id="resultRows"></tbody></table></div>
+<button id="moreResults" hidden>顯示更多</button>
+</section></main><script src="overview.js" defer></script></body></html>

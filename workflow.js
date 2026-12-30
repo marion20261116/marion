@@ -1,7 +1,8 @@
 // Manual inventory entry, source reconciliation and local drafts.
-let workSheets=[],activeSheet=0,initializingWorkflow=false,previewLimit=200;
+let workSheets=[],activeSheet=0,initializingWorkflow=false,previewLimit=200,approvedSignature='';
 const blankDetail=()=>({pallet:'',material:'',box:'',qty:'',order:'',po:'',boxes:'',pieces:''});
-const blankCard=()=>({location:'',customer:'',shipment:'',pallet:'',rows:[blankDetail()]});
+const blankCard=()=>({location:'',customer:'',shipment:'',pallet:'',rows:Array.from({length:5},blankDetail)});
+const blankGrid=()=>Array.from({length:100},blankCard);
 const cloneWork=v=>JSON.parse(JSON.stringify(v));
 const sourceKey=r=>JSON.stringify([r.sourceIndex,norm(r.pallet),norm(r.material)]);
 const emptyBox=v=>!String(v??'').trim()||/^0+$/.test(String(v).trim());
@@ -19,13 +20,14 @@ function activateSheet(i){
  cards=cloneWork(s.cards);sourceRows=cloneWork(s.sourceRows);expandedRows=cloneWork(s.expandedRows);
  sourceName=s.sourceName;fatal=s.fatal;issues=cloneWork(s.issues);defaultCustomer=s.customer||'';
  $('sheetName').value=s.name;$('customerInput').value=defaultCustomer;
+ $('shipmentInput').value='';
  previewLimit=200;updateSheetControls();renderInteractive();
 }
 function updateSheetControls(){
  let select=$('sheetSelect');select.replaceChildren();
  workSheets.forEach((s,i)=>{let o=el('option',s.name);o.value=String(i);select.append(o)});
  select.value=String(activeSheet);
- for(let id of ['addStorage','saveDraft','newSheet','sheetSelect','sheetName'])$(id).disabled=!workSheets.length;
+ for(let id of ['addStorage','saveDraft','newSheet','sheetSelect','sheetName','applyShipment'])$(id).disabled=!workSheets.length;
 }
 function reconcileSheet(sheet,used){
  let matches=[],errors=[];
@@ -81,9 +83,24 @@ function refreshWorkflow(){
  status.textContent=!workSheets.length?'載入出貨檔後即可核對資料。':
   check.ok?'核對完成，可以下載。':
   '尚有 '+check.missing+' 筆來源資料未完成核對。'+(check.errors.length?' '+check.errors.slice(0,8).join('；'):'');
- $('download').disabled=!check.ok;
+ let signature=workflowSignature();
+ if(approvedSignature!==signature)approvedSignature='';
+ $('approveData').disabled=!check.ok||Boolean(approvedSignature);
+ $('download').disabled=!check.ok||!approvedSignature;
+ if(check.ok)status.textContent=approvedSignature?'已確認資料核對無誤，可以下載。':'資料符合來源，請按「資料核對無誤」確認後下載。';
  drawSourcePreview(check);
 }
+function workflowSignature(){
+ saveActive();
+ return JSON.stringify(workSheets.map(s=>[s.name,s.sourceId,s.cards,s.fatal]))
+}
+function revokeApproval(){
+ approvedSignature='';$('download').disabled=true;
+}
+$('approveData').onclick=()=>{
+ let check=checkWorkflow();if(!check.ok){refreshWorkflow();return}
+ approvedSignature=workflowSignature();refreshWorkflow()
+};
 const originalRenderWorkflow=renderInteractive;
 renderInteractive=function(){originalRenderWorkflow();refreshWorkflow()};
 const originalApplyWorkflow=applyDirect;
@@ -119,23 +136,31 @@ $('file').onchange=async e=>{
   sourceRows=x.rows;sourceName=f.name;buildInteractive();
   let s={name:'盤點 '+(workSheets.length+1),sourceId:'source-'+Date.now()+'-'+(++sourceSequence),
    sourceRows:cloneWork(sourceRows),expandedRows:cloneWork(expandedRows),sourceName,
-   cards:[blankCard()],fatal,issues:cloneWork(issues),customer:''};
+   cards:blankGrid(),fatal,issues:cloneWork(issues),customer:''};
   workSheets.push(s);initializingWorkflow=false;activateSheet(workSheets.length-1);
   $('draftStatus').textContent='已載入文件，請在空白儲格輸入棧板或料號。';
  }catch(err){initializingWorkflow=false;$('warnings').textContent='載入失敗：'+err.message}
 };
 $('addStorage').onclick=()=>{cards.push(blankCard());renderInteractive()};
+$('applyShipment').onclick=()=>{
+ let shipment=$('shipmentInput').value.trim();if(!shipment){$('draftStatus').textContent='請先輸入出貨單號。';return}
+ for(let g of cards){
+  g.shipment=shipment;g.mixedShipment=false;
+  for(let r of g.rows)if(filledDetail(r))r.inventoryShipment=shipment
+ }
+ revokeApproval();renderInteractive()
+};
 $('sheetSelect').onchange=()=>{let i=Number($('sheetSelect').value);saveActive();activateSheet(i)};
 $('sheetName').oninput=()=>{if(workSheets[activeSheet]){workSheets[activeSheet].name=$('sheetName').value;updateSheetControls()}};
 $('newSheet').onclick=()=>{
  saveActive();let s=workSheets[activeSheet];if(!s)return;
- workSheets.push({...cloneWork(s),name:'盤點 '+(workSheets.length+1),cards:[blankCard()]});
+ workSheets.push({...cloneWork(s),name:'盤點 '+(workSheets.length+1),cards:blankGrid()});
  activateSheet(workSheets.length-1)
 };
 $('sourceMore').onclick=()=>{previewLimit+=200;refreshWorkflow()};
 // Recheck after edits, including edits that do not require re-rendering the card.
 $('grid').addEventListener('change',()=>refreshWorkflow());
-$('grid').addEventListener('input',()=>{if(workSheets.length)$('download').disabled=true});
+$('grid').addEventListener('input',()=>{if(workSheets.length)revokeApproval()});
 function openDraftDb(){
  return new Promise((resolve,reject)=>{
   let req=indexedDB.open('marion-inventory-drafts',1);
@@ -195,6 +220,7 @@ async function multiSheetWorkbook(){
 }
 $('download').onclick=async()=>{
  try{
+  if(!approvedSignature||approvedSignature!==workflowSignature())throw Error('請先按「資料核對無誤」。');
   let blob=await multiSheetWorkbook(),url=URL.createObjectURL(blob),a=el('a');
   a.href=url;a.download='寫入盤點資料_完成.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
  }catch(e){$('validationStatus').textContent=e.message}

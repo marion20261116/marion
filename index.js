@@ -139,32 +139,6 @@ async function readOverview(buffer){
  if(!records.length)throw Error('找不到盤點欄位。請使用「寫入盤點資料_完成(總覽).xlsx」格式。');
  return records
 }
-let overviewRecords=[],overviewName='',resultLimit=200;
-function showOverview(){
- let query=$('overviewQuery').value.normalize('NFKC').trim().toLowerCase();
- let matches=overviewRecords.filter(r=>!query||[r.shipment,r.order,r.material].some(v=>String(v).normalize('NFKC').toLowerCase().includes(query)));
- let body=$('resultRows');body.replaceChildren();
- for(let r of matches.slice(0,resultLimit)){
-  let tr=el('tr');for(let key of ['sheet','location','customer','shipment','order','material','box','qty','pallet'])tr.append(el('td',r[key]??''));body.append(tr)
- }
- $('overviewStatus').textContent=overviewName+'　共 '+overviewRecords.length+' 筆明細，符合 '+matches.length+' 筆'+(matches.length>resultLimit?'，目前顯示 '+resultLimit+' 筆':'');
- $('resultTable').hidden=matches.length===0;$('moreResults').hidden=matches.length<=resultLimit
-}
-$('overviewFile').onchange=async e=>{
- let f=e.target.files[0];if(!f)return;
- $('overviewError').textContent='';$('overviewStatus').textContent='正在讀取總覽…';
- $('overviewQuery').disabled=true;$('clearQuery').disabled=true;$('resultTable').hidden=true;$('moreResults').hidden=true;
- try{
-  overviewRecords=await readOverview(await f.arrayBuffer());overviewName=f.name;resultLimit=200;
-  $('overviewQuery').value='';$('overviewQuery').disabled=false;$('clearQuery').disabled=false;showOverview()
- }catch(err){
-  overviewRecords=[];overviewName='';$('resultRows').replaceChildren();
-  $('overviewStatus').textContent='尚未載入總覽';$('overviewError').textContent='讀取失敗：'+err.message
- }
-};
-$('overviewQuery').oninput=()=>{resultLimit=200;showOverview()};
-$('clearQuery').onclick=()=>{$('overviewQuery').value='';resultLimit=200;showOverview();$('overviewQuery').focus()};
-$('moreResults').onclick=()=>{resultLimit+=200;showOverview()};
 $('download').onclick=()=>{try{let url=URL.createObjectURL(templateWorkbook()),a=el('a');a.href=url;a.download='寫入盤點資料_完成.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}catch(e){$('warnings').textContent=e.message}};
 $('print').onclick=()=>window.print();
 

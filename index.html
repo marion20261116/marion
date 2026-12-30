@@ -7,20 +7,13 @@
 <div class="controls"><label>分頁名稱 <input id="sheetName" value="盤點 1" disabled></label><span id="draftStatus" class="status" role="status"></span></div>
 <div id="validationStatus" class="status" role="status">載入出貨檔後即可核對資料。</div>
 <div class="controls"><label>客戶 <input id="customerInput" type="text" placeholder="輸入客戶資料"></label><button id="applyCustomer" disabled>套用至藍色欄位</button></div>
+<div class="controls"><label>出貨單號 <input id="shipmentInput" type="text" placeholder="輸入出貨單號"></label><button id="applyShipment" disabled>套用至白色欄位</button></div>
+<div class="controls"><button id="approveData" disabled>資料核對無誤</button><a class="navButton" href="overview.html">盤點總覽搜尋</a></div>
 <div class="controls"><label><input id="showBoxRanges" type="checkbox"> 顯示展開箱號清單</label><button id="sortCards" disabled>重新排序</button><button id="mergeCards" disabled>合併排序</button><span class="status" id="sortStatus">請先填寫盤點存位。</span></div>
 <div id="status" class="status"></div><div id="warnings" class="warn" role="alert"></div>
 <p class="status">黃色為盤點存位。重新排序會將未填存位的卡片放在最後。合併排序會將相同存位的明細合併，未填存位不合併。</p>
 </section>
 <section class="panel" id="sourcePanel" hidden><h2>出貨文件預覽</h2><p class="status">黃色表示該筆資料已在儲格中核對完成。連號棧板顯示拆分後資料。</p><div class="overviewTable"><table id="sourcePreview"></table></div><button id="sourceMore" hidden>顯示更多</button></section>
-<section class="panel" id="overviewPanel">
-<h2>盤點總覽搜尋</h2>
-<div class="controls"><label>載入盤點總覽 Excel <input id="overviewFile" type="file" accept=".xlsx"></label></div>
-<div class="controls"><label>搜尋 <input id="overviewQuery" type="text" placeholder="出貨單號、訂單號碼或料號" disabled></label><button id="clearQuery" disabled>清除搜尋</button></div>
-<div id="overviewStatus" class="status" role="status">請先載入寫入盤點資料總覽檔。</div>
-<div id="overviewError" class="warn" role="alert"></div>
-<div class="overviewTable"><table id="resultTable" hidden><thead><tr><th>工作表</th><th>盤點存位</th><th>客戶</th><th>出貨單號</th><th>訂單號碼</th><th>料號</th><th>箱號開始</th><th>出貨數量</th><th>棧板號碼</th></tr></thead><tbody id="resultRows"></tbody></table></div>
-<button id="moreResults" hidden>顯示更多</button>
-</section>
 <section id="mapping" class="panel" hidden></section>
 <div id="grid" class="grid"></div>
 </main><script src="index.js" defer></script><script src="workflow.js" defer></script></body></html>
