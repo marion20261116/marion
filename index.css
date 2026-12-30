@@ -44,3 +44,8 @@
 .draggingCard{opacity:.55}
 .dropCard{outline:3px solid #397da7;outline-offset:-3px}
 @media print{.cardHandle{display:none!important}}
+#sourcePreview th{cursor:default;background:#e3edf4;position:sticky;top:0}
+#sourcePreview td.verifiedCell{background:#ffff00;color:#182633}
+#validationStatus{padding:8px 0;font-weight:600}
+#sheetName{padding:7px;max-width:220px}
+button:disabled{cursor:not-allowed;opacity:.55}

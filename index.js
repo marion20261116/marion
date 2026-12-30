@@ -437,15 +437,7 @@ function renderInteractive(){
    let tr=el('tr'),td=el('td',undefined,cls),input=el('input');td.colSpan=cols.length;
    input.placeholder=ph;input.value=g[key]??'';
    if(key==='shipment'&&g.mixedShipment||key==='customer'&&g.mixedCustomer)input.readOnly=true;
-   if(key==='shipment')input.onchange=()=>{
-    let hits=expandedRows.filter(r=>norm(r.shipment)===norm(input.value));
-    if(hits.length){
-     let first=hits.find(r=>norm(r.pallet)===norm(g.pallet))||hits[0];
-     g.shipment=first.shipment;g.pallet=first.pallet;g.materialGroup=first.pallet?'':first.material;
-     g.rows=hits.filter(r=>norm(r.pallet)===norm(first.pallet)&&(first.pallet||norm(r.material)===norm(first.material))).map(r=>({...r}));
-     renderInteractive()
-    }else g.shipment=input.value
-   };
+   if(key==='shipment')input.onchange=()=>{g.shipment=input.value};
    else input.oninput=()=>{g[key]=input.value;if(key==='location')updateSortButton();
     if(key==='customer')for(let r of g.rows)if(r.inventoryCustomer!==undefined)r.inventoryCustomer=input.value};
    td.append(input);tr.append(td);body.append(tr)
